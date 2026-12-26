@@ -406,18 +406,38 @@ function drawSpaceBackground(t) {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-  // Subtle nebula glows
+  // Subtle nebula glows shifting gently with gameplay progress
+  const progress = Math.min(1, state.elixirsCollected / Math.max(1, state.elixirsTarget));
   const nebulaPurple = ctx.createRadialGradient(210, 140, 20, 210, 140, 280);
-  nebulaPurple.addColorStop(0, "rgba(168, 85, 247, 0.22)");
+  nebulaPurple.addColorStop(0, `rgba(168, 85, 247, ${(0.18 + progress * 0.14).toFixed(2)})`);
   nebulaPurple.addColorStop(1, "rgba(168, 85, 247, 0)");
   ctx.fillStyle = nebulaPurple;
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
   const nebulaCyan = ctx.createRadialGradient(740, 170, 20, 740, 170, 260);
-  nebulaCyan.addColorStop(0, "rgba(44, 242, 255, 0.16)");
+  nebulaCyan.addColorStop(0, `rgba(44, 242, 255, ${(0.14 + progress * 0.16).toFixed(2)})`);
   nebulaCyan.addColorStop(1, "rgba(44, 242, 255, 0)");
   ctx.fillStyle = nebulaCyan;
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  // Distant ringed planet for orbital atmosphere
+  ctx.save();
+  ctx.translate(790, 118);
+  const planetGrad = ctx.createRadialGradient(-12, -12, 8, 0, 0, 48);
+  planetGrad.addColorStop(0, "#38bdf8");
+  planetGrad.addColorStop(0.6, "#312e81");
+  planetGrad.addColorStop(1, "#0f172a");
+  ctx.fillStyle = planetGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, 42, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = "rgba(44, 242, 255, 0.28)";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 74, 14, -0.22, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 
   // Twinkling stars
   for (const star of state.stars) {
@@ -425,6 +445,21 @@ function drawSpaceBackground(t) {
     ctx.fillStyle = `rgba(220, 242, 255, ${(star.alpha * twinkle).toFixed(3)})`;
     ctx.beginPath();
     ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Drifting ambient space dust reacting to wind conditions
+  const windDrift =
+    state.windMode === "gust" ? 48 : state.windMode === "lull" ? 8 : state.windMode === "swirl" ? 26 : 16;
+  ctx.fillStyle = "rgba(44, 242, 255, 0.22)";
+  for (let i = 0; i < 16; i++) {
+    const dx = ((i * 83 + t * windDrift * (0.6 + (i % 3) * 0.2)) % (CANVAS_WIDTH + 20)) - 10;
+    const dy =
+      ((i * 47 + Math.sin(t * 1.4 + i) * (state.windMode === "swirl" ? 18 : 6)) %
+        (CANVAS_HEIGHT * 0.78)) +
+      16;
+    ctx.beginPath();
+    ctx.arc(dx, dy, 1.2 + (i % 2) * 0.8, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -466,6 +501,20 @@ function drawLaboratoryFrame() {
   ctx.moveTo(290, 210);
   ctx.bezierCurveTo(290, 105, 580, 105, 580, 295);
   ctx.stroke();
+
+  // Moving energy stream pulses along condenser pipe when active
+  if (condenserOn) {
+    ctx.save();
+    ctx.setLineDash([16, 28]);
+    ctx.lineDashOffset = -state.elapsed * 95;
+    ctx.strokeStyle = "#2cf2ff";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(290, 210);
+    ctx.bezierCurveTo(290, 105, 580, 105, 580, 295);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Drip nozzle
   ctx.fillStyle = condenserOn ? "#1b334f" : "#1e2948";
