@@ -40,6 +40,7 @@ const ui = {
 const state = {
   mode: "title", // "title" | "playing"
   soundEnabled: true,
+  lastCrankSound: 0,
   level: 1,
   score: 0,
   timeRemaining: 90,
@@ -71,6 +72,62 @@ const state = {
   feedback: null, // { text, color, timer }
   elapsed: 0,
 };
+
+// Lightweight Procedural Web Audio Synthesizer
+let audioCtx = null;
+
+function playSound(type) {
+  if (!state.soundEnabled) return;
+  if (!audioCtx) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    audioCtx = new AudioContextClass();
+  }
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume().catch(() => {});
+  }
+
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  if (type === "crank") {
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(140 + state.momentum * 1.4, now);
+    gain.gain.setValueAtTime(0.04, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    osc.start(now);
+    osc.stop(now + 0.055);
+  } else if (type === "condense") {
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(320, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.start(now);
+    osc.stop(now + 0.17);
+  } else if (type === "collect") {
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(523.25, now);
+    osc.frequency.setValueAtTime(659.25, now + 0.08);
+    gain.gain.setValueAtTime(0.1, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    osc.start(now);
+    osc.stop(now + 0.29);
+  } else if (type === "win") {
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(440, now);
+    osc.frequency.setValueAtTime(554.37, now + 0.12);
+    osc.frequency.setValueAtTime(659.25, now + 0.24);
+    osc.frequency.setValueAtTime(880, now + 0.36);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    osc.start(now);
+    osc.stop(now + 0.66);
+  }
+}
 
 // Trigger Condensation Attempt
 function triggerCondensation() {
@@ -141,6 +198,7 @@ function triggerCondensation() {
     const pct = Math.round(quality * 100);
     state.score += Math.round(100 * quality);
     state.elixirsCollected += 1;
+    playSound("collect");
     state.feedback = {
       text: triggeredReversal
         ? `PURE ELIXIR (${pct}%) — CONVEYOR REVERSED!`
@@ -151,6 +209,7 @@ function triggerCondensation() {
     state.impactEffects.push({ x: 580, y: 310, r: 10, alpha: 1, rgb: "44, 242, 255" });
 
     if (state.elixirsCollected >= state.elixirsTarget) {
+      playSound("win");
       if (state.level === 1) {
         state.mode = "won";
         state.feedback = {
@@ -168,6 +227,7 @@ function triggerCondensation() {
       }
     }
   } else {
+    playSound("condense");
     const pct = Math.round(quality * 100);
     state.feedback = {
       text: triggeredReversal
@@ -693,6 +753,10 @@ function update(dt) {
 
     if (inputDir !== 0) {
       state.crankVelocity += inputDir * torque * dt;
+      if (state.elapsed - state.lastCrankSound > 0.14) {
+        state.lastCrankSound = state.elapsed;
+        playSound("crank");
+      }
       // Spawn visual feedback sparks off the crank handle
       if (Math.random() < dt * 28) {
         const handleX = 135 + Math.cos(state.crankAngle) * (58 * 0.72);
