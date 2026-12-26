@@ -30,6 +30,52 @@ const touchLeftBtn = document.getElementById("touch-left-btn");
 const touchRightBtn = document.getElementById("touch-right-btn");
 const touchCondenseBtn = document.getElementById("touch-condense-btn");
 const touchLaneBtn = document.getElementById("touch-lane-btn");
+const achievementsBtn = document.getElementById("achievements-btn");
+const achievementsScreen = document.getElementById("achievements-screen");
+const achievementsList = document.getElementById("achievements-list");
+const closeAchievementsBtn = document.getElementById("close-achievements-btn");
+
+// Achievement System (persisted in localStorage)
+const ACHIEVEMENTS_STORAGE_KEY = "kinetic_alembic_achievements";
+const ACHIEVEMENT_DEFS = [
+  { id: "first_pure", title: "First Distillation", desc: "Collect your first pure elixir." },
+  { id: "elixir_master", title: "Elixir Master", desc: "Collect 5 pure elixirs in a single level." },
+  { id: "cool_operator", title: "Cool Operator", desc: "Complete a level without hitting overheat lockout." },
+  { id: "speed_alchemist", title: "Speed Alchemist", desc: "Complete a level with at least 45 seconds left." },
+  { id: "flow_master", title: "Flow Master", desc: "Trigger a conveyor reversal and keep distilling." },
+];
+
+let unlockedAchievements = {};
+try {
+  unlockedAchievements = JSON.parse(localStorage.getItem(ACHIEVEMENTS_STORAGE_KEY) || "{}");
+} catch {
+  unlockedAchievements = {};
+}
+
+function unlockAchievement(id) {
+  if (unlockedAchievements[id]) return;
+  const def = ACHIEVEMENT_DEFS.find((a) => a.id === id);
+  if (!def) return;
+  unlockedAchievements[id] = true;
+  try {
+    localStorage.setItem(ACHIEVEMENTS_STORAGE_KEY, JSON.stringify(unlockedAchievements));
+  } catch {
+    // ignore storage errors
+  }
+  state.feedback = {
+    text: `ACHIEVEMENT UNLOCKED: ${def.title.toUpperCase()}!`,
+    color: "#c084fc",
+    timer: 2.2,
+  };
+}
+
+function renderAchievementsList() {
+  if (!achievementsList) return;
+  achievementsList.innerHTML = ACHIEVEMENT_DEFS.map((a) => {
+    const done = Boolean(unlockedAchievements[a.id]);
+    return `<li><strong style="color:${done ? "#2cf2ff" : "#92a6c4"}">${done ? "✓" : "○"} ${a.title}</strong> — ${a.desc}</li>`;
+  }).join("");
+}
 
 const ui = {
   level: document.getElementById("level-value"),
@@ -56,6 +102,7 @@ const state = {
   timeRemaining: 90,
   elixirsCollected: 0,
   elixirsTarget: 3,
+  hitOverheatThisLevel: false,
   condensationCount: 0,
   activeLane: 0, // 0 = Upper Lane (1), 1 = Lower Lane (2)
   heatLimit: HEAT_OVERHEAT_LIMIT,
@@ -170,6 +217,7 @@ function triggerCondensation() {
 
   // Prevent condensation when flask temperature exceeds the permitted limit
   if (state.heat >= state.heatLimit) {
+    state.hitOverheatThisLevel = true;
     state.feedback = {
       text: `OVERHEAT! WAIT FOR FLASK TO COOL (< ${state.heatLimit}%)`,
       color: "#ff4d6d",
@@ -188,6 +236,7 @@ function triggerCondensation() {
   if (triggeredReversal) {
     state.beltDir *= -1;
     state.beltFlashTimer = 1.4;
+    unlockAchievement("flow_master");
     for (const p of state.vaporParticles) {
       if (p.zone === "nozzle") {
         p.vx += state.beltDir * 35;
@@ -259,6 +308,8 @@ function triggerCondensation() {
 
   if (tier === "PURE") {
     state.elixirsCollected += 1;
+    unlockAchievement("first_pure");
+    if (state.elixirsCollected >= 5) unlockAchievement("elixir_master");
     playSound("collect");
     state.feedback = {
       text: triggeredReversal
@@ -270,6 +321,8 @@ function triggerCondensation() {
 
     if (state.elixirsCollected >= state.elixirsTarget) {
       playSound("win");
+      if (!state.hitOverheatThisLevel) unlockAchievement("cool_operator");
+      if (state.timeRemaining >= 45) unlockAchievement("speed_alchemist");
       state.mode = "won";
       if (state.level === 1) {
         showEndScreen(
@@ -368,6 +421,7 @@ function startLevel(levelNum) {
   state.timeRemaining = levelNum === 1 ? 90 : 75;
   state.elixirsCollected = 0;
   state.elixirsTarget = levelNum === 1 ? 3 : 5;
+  state.hitOverheatThisLevel = false;
   state.condensationCount = 0;
   state.heatLimit = levelNum === 1 ? HEAT_OVERHEAT_LIMIT : 75;
   state.activeLane = 0;
@@ -1274,6 +1328,15 @@ touchLaneBtn?.addEventListener("click", () => {
   if (state.level === 2) {
     state.activeLane = state.activeLane === 0 ? 1 : 0;
   }
+});
+
+achievementsBtn?.addEventListener("click", () => {
+  renderAchievementsList();
+  achievementsScreen?.classList.remove("is-hidden");
+});
+
+closeAchievementsBtn?.addEventListener("click", () => {
+  achievementsScreen?.classList.add("is-hidden");
 });
 
 restartBtn?.addEventListener("click", () => {

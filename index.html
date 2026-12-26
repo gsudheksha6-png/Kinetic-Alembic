@@ -20,6 +20,9 @@
         <button id="condense-btn" class="hud-btn condense-btn" type="button" aria-label="Trigger condensation">
           Condense (Space)
         </button>
+        <button id="achievements-btn" class="hud-btn" type="button" aria-label="Open achievements panel">
+          Achievements
+        </button>
         <button id="sound-toggle-btn" class="hud-btn" type="button" aria-pressed="true" aria-label="Toggle sound">
           Sound: On
         </button>
@@ -109,6 +112,15 @@
             <button id="next-level-btn" class="primary-btn is-hidden" type="button">Next Level</button>
             <button id="play-again-btn" class="primary-btn" type="button">Play Again</button>
           </div>
+        </div>
+      </div>
+
+      <!-- Achievements Panel Overlay -->
+      <div id="achievements-screen" class="overlay-screen is-hidden" role="dialog" aria-labelledby="achievements-title">
+        <div class="overlay-card">
+          <h2 id="achievements-title" class="overlay-title">Achievements</h2>
+          <ul id="achievements-list" class="controls-list"></ul>
+          <button id="close-achievements-btn" class="primary-btn" type="button">Close</button>
         </div>
       </div>
     </main>
