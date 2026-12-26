@@ -1,0 +1,419 @@
+// Kinetic Alembic — Canvas Initialization & Main Rendering Loop
+
+const CANVAS_WIDTH = 960;
+const CANVAS_HEIGHT = 540;
+
+const canvas = document.getElementById("game-canvas");
+const ctx = canvas.getContext("2d");
+
+canvas.width = CANVAS_WIDTH;
+canvas.height = CANVAS_HEIGHT;
+
+// UI References
+const startScreen = document.getElementById("start-screen");
+const startBtn = document.getElementById("start-btn");
+const restartBtn = document.getElementById("restart-btn");
+const soundToggleBtn = document.getElementById("sound-toggle-btn");
+
+const ui = {
+  level: document.getElementById("level-value"),
+  score: document.getElementById("score-value"),
+  timer: document.getElementById("timer-value"),
+  elixirs: document.getElementById("elixirs-value"),
+  heatText: document.getElementById("heat-value"),
+  heatBar: document.getElementById("heat-bar-fill"),
+  heatTrack: document.getElementById("heat-bar-track"),
+  momentumText: document.getElementById("momentum-value"),
+  momentumBar: document.getElementById("momentum-bar-fill"),
+  momentumTrack: document.getElementById("momentum-bar-track"),
+};
+
+// Shared Rendering State
+const state = {
+  mode: "title", // "title" | "playing"
+  soundEnabled: true,
+  level: 1,
+  score: 0,
+  timeRemaining: 90,
+  elixirsCollected: 0,
+  elixirsTarget: 4,
+  heat: 28,
+  momentum: 18,
+  crankAngle: 0,
+  beltOffset: 0,
+  stars: [],
+  vaporParticles: [],
+  vials: [],
+  elapsed: 0,
+};
+
+// Initialize Stars
+function initStars(count = 75) {
+  state.stars = Array.from({ length: count }, (_, i) => ({
+    x: (i * 137.5) % CANVAS_WIDTH,
+    y: (i * 73.1) % (CANVAS_HEIGHT * 0.72),
+    r: 0.8 + (i % 3) * 0.65,
+    alpha: 0.35 + (i % 5) * 0.13,
+    twinkleSpeed: 1 + (i % 4) * 0.45,
+  }));
+}
+
+// Initialize Placeholder Conveyor Vials
+function initVials() {
+  state.vials = [
+    { x: 180, fill: 0.85, state: "pure" },
+    { x: 420, fill: 0.45, state: "filling" },
+    { x: 660, fill: 0, state: "empty" },
+    { x: 900, fill: 0, state: "empty" },
+  ];
+}
+
+// Reusable Drawing Helpers
+function drawSpaceBackground(t) {
+  const bg = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
+  bg.addColorStop(0, "#050814");
+  bg.addColorStop(0.55, "#0c1229");
+  bg.addColorStop(1, "#090d1f");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  // Subtle nebula glows
+  const nebulaPurple = ctx.createRadialGradient(210, 140, 20, 210, 140, 280);
+  nebulaPurple.addColorStop(0, "rgba(168, 85, 247, 0.22)");
+  nebulaPurple.addColorStop(1, "rgba(168, 85, 247, 0)");
+  ctx.fillStyle = nebulaPurple;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  const nebulaCyan = ctx.createRadialGradient(740, 170, 20, 740, 170, 260);
+  nebulaCyan.addColorStop(0, "rgba(44, 242, 255, 0.16)");
+  nebulaCyan.addColorStop(1, "rgba(44, 242, 255, 0)");
+  ctx.fillStyle = nebulaCyan;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  // Twinkling stars
+  for (const star of state.stars) {
+    const twinkle = 0.65 + 0.35 * Math.sin(t * star.twinkleSpeed + star.x);
+    ctx.fillStyle = `rgba(220, 242, 255, ${(star.alpha * twinkle).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawLaboratoryFrame() {
+  // Observatory floor deck
+  ctx.fillStyle = "#111830";
+  ctx.fillRect(0, 415, CANVAS_WIDTH, CANVAS_HEIGHT - 415);
+
+  ctx.strokeStyle = "rgba(44, 242, 255, 0.35)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 415);
+  ctx.lineTo(CANVAS_WIDTH, 415);
+  ctx.stroke();
+
+  // Condenser pipe from reagent flask to conveyor nozzle
+  ctx.save();
+  ctx.strokeStyle = "rgba(44, 242, 255, 0.28)";
+  ctx.lineWidth = 18;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(290, 210);
+  ctx.bezierCurveTo(290, 105, 580, 105, 580, 295);
+  ctx.stroke();
+
+  ctx.strokeStyle = "rgba(180, 248, 255, 0.55)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(290, 210);
+  ctx.bezierCurveTo(290, 105, 580, 105, 580, 295);
+  ctx.stroke();
+
+  // Drip nozzle
+  ctx.fillStyle = "#1e2948";
+  ctx.strokeStyle = "#2cf2ff";
+  ctx.lineWidth = 2;
+  ctx.fillRect(566, 292, 28, 18);
+  ctx.strokeRect(566, 292, 28, 18);
+  ctx.restore();
+}
+
+function drawCrankMechanism(cx, cy, radius, angle) {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Outer glow ring
+  ctx.strokeStyle = "rgba(168, 85, 247, 0.45)";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius + 8, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Flywheel body
+  ctx.fillStyle = "#141d38";
+  ctx.strokeStyle = "#2cf2ff";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Rotating spokes
+  ctx.rotate(angle);
+  ctx.strokeStyle = "#a855f7";
+  ctx.lineWidth = 5;
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a) * radius, Math.sin(a) * radius);
+    ctx.stroke();
+  }
+
+  // Crank handle knob
+  ctx.fillStyle = "#2cf2ff";
+  ctx.beginPath();
+  ctx.arc(radius * 0.72, 0, 10, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Center hub
+  ctx.fillStyle = "#e2e8f0";
+  ctx.beginPath();
+  ctx.arc(0, 0, 10, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawReagentFlask(cx, cy, heatPercent) {
+  const glowColor =
+    heatPercent >= 76
+      ? "rgba(255, 77, 109, 0.55)"
+      : heatPercent >= 40
+        ? "rgba(44, 242, 255, 0.55)"
+        : "rgba(168, 85, 247, 0.35)";
+
+  ctx.save();
+  // Burner base
+  ctx.fillStyle = "#1b2442";
+  ctx.strokeStyle = glowColor;
+  ctx.lineWidth = 2;
+  ctx.fillRect(cx - 58, cy + 56, 116, 16);
+  ctx.strokeRect(cx - 58, cy + 56, 116, 16);
+
+  // Flask bulb
+  ctx.fillStyle = "rgba(18, 30, 58, 0.78)";
+  ctx.strokeStyle = "rgba(180, 245, 255, 0.8)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(cx, cy + 12, 46, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Flask liquid
+  const liquidHeight = 20 + (heatPercent / 100) * 28;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy + 12, 42, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = glowColor;
+  ctx.fillRect(cx - 46, cy + 58 - liquidHeight, 92, liquidHeight);
+  ctx.restore();
+
+  // Flask neck
+  ctx.fillStyle = "rgba(18, 30, 58, 0.82)";
+  ctx.fillRect(cx - 16, cy - 82, 32, 52);
+  ctx.strokeRect(cx - 16, cy - 82, 32, 52);
+
+  ctx.restore();
+}
+
+function drawVaporParticle(p) {
+  ctx.save();
+  ctx.fillStyle = `rgba(44, 242, 255, ${p.alpha.toFixed(3)})`;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawConveyorBelt(offset) {
+  const y = 392;
+  const height = 24;
+
+  ctx.save();
+  // Belt track
+  ctx.fillStyle = "#161f38";
+  ctx.fillRect(0, y, CANVAS_WIDTH, height);
+
+  ctx.strokeStyle = "rgba(168, 85, 247, 0.55)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(0, y, CANVAS_WIDTH, height);
+
+  // Moving chevron slats
+  ctx.strokeStyle = "rgba(44, 242, 255, 0.35)";
+  ctx.lineWidth = 3;
+  const spacing = 48;
+  const shift = ((offset % spacing) + spacing) % spacing;
+  for (let x = -spacing + shift; x < CANVAS_WIDTH + spacing; x += spacing) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + 4);
+    ctx.lineTo(x + 12, y + height - 4);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawCollectionVial(vial) {
+  const x = vial.x;
+  const y = 392;
+  const w = 34;
+  const h = 48;
+
+  ctx.save();
+  // Vial body
+  ctx.fillStyle = "rgba(12, 22, 46, 0.85)";
+  ctx.strokeStyle =
+    vial.state === "pure" ? "#2cf2ff" : "rgba(196, 220, 255, 0.65)";
+  ctx.lineWidth = 2.5;
+  ctx.fillRect(x - w / 2, y - h, w, h);
+  ctx.strokeRect(x - w / 2, y - h, w, h);
+
+  // Liquid fill
+  if (vial.fill > 0) {
+    const fillH = Math.round((h - 6) * vial.fill);
+    ctx.fillStyle =
+      vial.state === "pure" ? "rgba(44, 242, 255, 0.8)" : "rgba(168, 85, 247, 0.72)";
+    ctx.fillRect(x - w / 2 + 3, y - 3 - fillH, w - 6, fillH);
+  }
+
+  // Rim
+  ctx.fillStyle = "#2b3960";
+  ctx.fillRect(x - w / 2 - 4, y - h - 6, w + 8, 6);
+  ctx.restore();
+}
+
+// Update Simulation
+function update(dt) {
+  state.elapsed += dt;
+  const speedScale = state.mode === "playing" ? 1 : 0.45;
+
+  // Idle / preview animation for crank and belt
+  state.crankAngle += dt * 1.4 * speedScale;
+  state.beltOffset += dt * 75 * speedScale;
+
+  // Move vials smoothly across conveyor
+  for (const vial of state.vials) {
+    vial.x += dt * 75 * speedScale;
+    if (vial.x > CANVAS_WIDTH + 40) {
+      vial.x = -40;
+      vial.fill = 0;
+      vial.state = "empty";
+    }
+  }
+
+  // Spawn simple vapor particles at nozzle
+  if (Math.random() < dt * 8) {
+    state.vaporParticles.push({
+      x: 580 + (Math.random() - 0.5) * 10,
+      y: 312,
+      vy: 42 + Math.random() * 22,
+      r: 3 + Math.random() * 3.5,
+      alpha: 0.75,
+    });
+  }
+
+  // Update vapor particles
+  for (let i = state.vaporParticles.length - 1; i >= 0; i--) {
+    const p = state.vaporParticles[i];
+    p.y += p.vy * dt;
+    p.alpha -= dt * 0.75;
+    if (p.alpha <= 0 || p.y > 392) {
+      state.vaporParticles.splice(i, 1);
+    }
+  }
+}
+
+// Render Frame
+function render() {
+  ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  drawSpaceBackground(state.elapsed);
+  drawLaboratoryFrame();
+  drawCrankMechanism(135, 305, 58, state.crankAngle);
+  drawReagentFlask(290, 290, state.heat);
+
+  for (const p of state.vaporParticles) {
+    drawVaporParticle(p);
+  }
+
+  drawConveyorBelt(state.beltOffset);
+  for (const vial of state.vials) {
+    drawCollectionVial(vial);
+  }
+}
+
+// Sync HUD Values
+function syncHUD() {
+  const mins = String(Math.floor(state.timeRemaining / 60)).padStart(2, "0");
+  const secs = String(Math.floor(state.timeRemaining % 60)).padStart(2, "0");
+
+  ui.level.textContent = String(state.level);
+  ui.score.textContent = String(state.score);
+  ui.timer.textContent = `${mins}:${secs}`;
+  ui.elixirs.textContent = `${state.elixirsCollected} / ${state.elixirsTarget}`;
+
+  const heatRounded = Math.round(state.heat);
+  ui.heatText.textContent = `${heatRounded}%`;
+  ui.heatBar.style.width = `${heatRounded}%`;
+  ui.heatTrack.setAttribute("aria-valuenow", String(heatRounded));
+
+  const momentumRounded = Math.round(state.momentum);
+  ui.momentumText.textContent = `${momentumRounded} RPM`;
+  ui.momentumBar.style.width = `${Math.min(100, momentumRounded)}%`;
+  ui.momentumTrack.setAttribute("aria-valuenow", String(Math.min(100, momentumRounded)));
+}
+
+// UI Events
+startBtn?.addEventListener("click", () => {
+  state.mode = "playing";
+  startScreen?.classList.add("is-hidden");
+});
+
+restartBtn?.addEventListener("click", () => {
+  state.score = 0;
+  state.timeRemaining = 90;
+  state.elixirsCollected = 0;
+  state.heat = 28;
+  state.momentum = 18;
+  initVials();
+  state.vaporParticles.length = 0;
+  state.mode = "playing";
+  startScreen?.classList.add("is-hidden");
+  syncHUD();
+});
+
+soundToggleBtn?.addEventListener("click", () => {
+  state.soundEnabled = !state.soundEnabled;
+  soundToggleBtn.setAttribute("aria-pressed", String(state.soundEnabled));
+  soundToggleBtn.textContent = state.soundEnabled ? "Sound: On" : "Sound: Off";
+});
+
+// Main Animation Loop
+let lastTime = performance.now();
+
+function gameLoop(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  update(dt);
+  render();
+  syncHUD();
+
+  requestAnimationFrame(gameLoop);
+}
+
+// Boot
+initStars();
+initVials();
+syncHUD();
+requestAnimationFrame(gameLoop);
