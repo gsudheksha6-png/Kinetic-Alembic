@@ -822,6 +822,7 @@ function update(dt) {
     const purity = state.heat >= 40 && state.heat <= 75 ? 0.92 : 0.35;
     state.vaporParticles.push({
       zone: "flask",
+      status: "active", // "active" | "collected" | "processed"
       x: 290 + (Math.random() - 0.5) * 26,
       y: 265 + Math.random() * 14,
       vx: (Math.random() - 0.5) * 14,
@@ -837,6 +838,7 @@ function update(dt) {
     const purity = state.heat >= 40 && state.heat <= 75 ? 0.95 : 0.4;
     state.vaporParticles.push({
       zone: "nozzle",
+      status: "active",
       x: 580 + (Math.random() - 0.5) * 10,
       y: 312,
       vx: (Math.random() - 0.5) * 18,
@@ -867,32 +869,15 @@ function update(dt) {
     }
     p.alpha -= dt * (p.zone === "flask" ? 0.65 : 0.55);
 
-    // Warning glow when approaching dangerous heat
-  if (heatPercent >= HEAT_WARNING_THRESHOLD) {
-    const pulse = 0.45 + 0.55 * Math.abs(Math.sin(state.elapsed * 8));
-    ctx.save();
-    ctx.strokeStyle = `rgba(255, 77, 109, ${pulse.toFixed(2)})`;
-    ctx.lineWidth = 4;
-    ctx.shadowColor = "#ff4d6d";
-    ctx.shadowBlur = 18;
-    ctx.beginPath();
-    ctx.arc(cx, cy + 12, 56, 0, Math.PI * 2);
-    ctx.stroke();
+    // Skip already processed/collected particles to guarantee single collection
+    if (p.status !== "active") {
+      state.vaporParticles.splice(i, 1);
+      continue;
+    }
 
-    ctx.shadowBlur = 0;
-    ctx.font = "800 11px Inter, system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#ff4d6d";
-    ctx.fillText(
-      heatPercent >= HEAT_OVERHEAT_LIMIT ? "OVERHEAT LOCKOUT!" : "HEAT WARNING!",
-      cx,
-      cy - 94
-    );
-    ctx.restore();
-  }
-
-  // Flask neck boundary glow / bounce
-    if (p.zone === "flask" && p.y < 180) {
+    // Flask neck boundary glow / processing check
+    if (p.zone === "flask" && p.y <= 206 && Math.abs(p.x - 290) <= 24) {
+      p.status = "processed";
       state.impactEffects.push({
         x: 290,
         y: 205,
@@ -904,17 +889,21 @@ function update(dt) {
       continue;
     }
 
-    // Conveyor & vial collision interaction
+    // Conveyor & collection vial boundary/distance checks
     if (p.zone === "nozzle") {
       let hitVial = null;
       for (const vial of state.vials) {
-        if (Math.abs(p.x - vial.x) < 20 && p.y >= 344 && p.y <= 394) {
+        const vialY = vial.lane === 1 ? 468 : 392;
+        const dx = Math.abs(p.x - vial.x);
+        const dy = vialY - p.y;
+        if (dx <= 17 + p.r && dy >= 0 && dy <= 44 + p.r) {
           hitVial = vial;
           break;
         }
       }
 
       if (hitVial) {
+        p.status = "collected";
         const isPure = p.purity >= 0.6;
         if (isPure && hitVial.fill < 1) {
           hitVial.fill = Math.min(1, hitVial.fill + 0.09);
@@ -922,7 +911,7 @@ function update(dt) {
         }
         state.impactEffects.push({
           x: p.x,
-          y: Math.min(p.y, 352),
+          y: Math.min(p.y, hitVial.lane === 1 ? 428 : 352),
           r: 4,
           alpha: 0.85,
           rgb: isPure ? "44, 242, 255" : "255, 157, 59",
@@ -931,10 +920,12 @@ function update(dt) {
         continue;
       }
 
-      if (p.y >= 392) {
+      const beltBottomY = state.level === 2 ? 468 : 392;
+      if (p.y >= beltBottomY) {
+        p.status = "processed";
         state.impactEffects.push({
           x: p.x,
-          y: 392,
+          y: beltBottomY,
           r: 3,
           alpha: 0.6,
           rgb: "168, 85, 247",
