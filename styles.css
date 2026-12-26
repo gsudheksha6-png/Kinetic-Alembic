@@ -164,6 +164,17 @@ body {
   box-shadow: var(--purple-glow);
 }
 
+.condense-btn {
+  border-color: rgba(44, 242, 255, 0.72);
+  color: #06101c;
+  background: linear-gradient(95deg, var(--cyan), #7ceeff);
+  box-shadow: 0 0 14px rgba(44, 242, 255, 0.35);
+}
+
+.condense-btn:hover {
+  box-shadow: 0 0 22px rgba(44, 242, 255, 0.65);
+}
+
 .primary-btn {
   padding: 13px 28px;
   font-size: 0.95rem;

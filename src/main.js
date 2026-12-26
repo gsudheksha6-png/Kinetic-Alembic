@@ -14,6 +14,7 @@ canvas.height = CANVAS_HEIGHT;
 // UI References
 const startScreen = document.getElementById("start-screen");
 const startBtn = document.getElementById("start-btn");
+const condenseBtn = document.getElementById("condense-btn");
 const restartBtn = document.getElementById("restart-btn");
 const soundToggleBtn = document.getElementById("sound-toggle-btn");
 
@@ -54,8 +55,68 @@ const state = {
   vaporParticles: [],
   impactEffects: [],
   vials: [],
+  feedback: null, // { text, color, timer }
   elapsed: 0,
 };
+
+// Trigger Condensation Attempt
+function triggerCondensation() {
+  if (state.mode !== "playing") return;
+
+  if (state.momentum < MOMENTUM_ACTIVATION_THRESHOLD) {
+    state.feedback = {
+      text: `NEED ${MOMENTUM_ACTIVATION_THRESHOLD}% MOMENTUM!`,
+      color: "#ff4d6d",
+      timer: 1.5,
+    };
+    state.impactEffects.push({ x: 580, y: 306, r: 8, alpha: 0.9, rgb: "255, 77, 109" });
+    return;
+  }
+
+  // Calculate elixir quality from heat, momentum, and wind stability
+  const heatOptimal = state.heat >= 40 && state.heat <= 75;
+  const momentumFactor = state.momentum / MOMENTUM_MAX;
+  const windBonus = state.windMode === "steady" ? 0.15 : state.windMode === "swirl" ? 0.05 : -0.05;
+  const rawQuality = (heatOptimal ? 0.72 : 0.35) + momentumFactor * 0.25 + windBonus;
+  const quality = Math.max(0.2, Math.min(1, rawQuality));
+
+  // Transform vapor fraction into a burst of elixir drops
+  for (let i = 0; i < 6; i++) {
+    state.vaporParticles.push({
+      zone: "nozzle",
+      x: 580 + (Math.random() - 0.5) * 16,
+      y: 310 + Math.random() * 6,
+      vx: (Math.random() - 0.5) * 28,
+      vy: 85 + Math.random() * 35,
+      r: 4 + Math.random() * 2.5,
+      purity: quality,
+      alpha: 0.95,
+    });
+  }
+
+  // Consume a small pulse of momentum energy
+  state.momentum = Math.max(0, state.momentum - 14);
+
+  if (quality >= 0.7) {
+    const pct = Math.round(quality * 100);
+    state.score += Math.round(100 * quality);
+    state.elixirsCollected += 1;
+    state.feedback = {
+      text: `PURE ELIXIR CONDENSED! (${pct}%)`,
+      color: "#2cf2ff",
+      timer: 1.7,
+    };
+    state.impactEffects.push({ x: 580, y: 310, r: 10, alpha: 1, rgb: "44, 242, 255" });
+  } else {
+    const pct = Math.round(quality * 100);
+    state.feedback = {
+      text: `IMPURE CONDENSATION (${pct}%)`,
+      color: "#ff9d3b",
+      timer: 1.7,
+    };
+    state.impactEffects.push({ x: 580, y: 310, r: 10, alpha: 0.95, rgb: "255, 157, 59" });
+  }
+}
 
 // Keyboard Input State
 const keys = {
@@ -70,6 +131,11 @@ window.addEventListener("keydown", (e) => {
   } else if (e.code === "KeyD" || e.code === "ArrowRight") {
     keys.right = true;
     e.preventDefault();
+  } else if (e.code === "Space" && state.mode === "playing") {
+    e.preventDefault();
+    if (!e.repeat) {
+      triggerCondensation();
+    }
   } else if (e.code === "KeyR" && state.mode === "playing") {
     restartBtn?.click();
   }
@@ -628,6 +694,14 @@ function update(dt) {
     }
   }
 
+  // Update feedback banner timer
+  if (state.feedback) {
+    state.feedback.timer -= dt;
+    if (state.feedback.timer <= 0) {
+      state.feedback = null;
+    }
+  }
+
   // Update visual impact ripples
   for (let i = state.impactEffects.length - 1; i >= 0; i--) {
     const fx = state.impactEffects[i];
@@ -666,6 +740,17 @@ function render() {
     drawCollectionVial(vial);
   }
   drawWindBadge();
+
+  if (state.feedback) {
+    ctx.save();
+    ctx.font = "800 16px Inter, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = state.feedback.color;
+    ctx.shadowColor = state.feedback.color;
+    ctx.shadowBlur = 14;
+    ctx.fillText(state.feedback.text, CANVAS_WIDTH / 2, 56);
+    ctx.restore();
+  }
 }
 
 // Sync HUD Values
@@ -693,6 +778,10 @@ function syncHUD() {
 startBtn?.addEventListener("click", () => {
   state.mode = "playing";
   startScreen?.classList.add("is-hidden");
+});
+
+condenseBtn?.addEventListener("click", () => {
+  triggerCondensation();
 });
 
 restartBtn?.addEventListener("click", () => {
