@@ -48,8 +48,11 @@ const state = {
   crankInputDir: 0,
   crankSparks: [],
   beltOffset: 0,
+  windMode: "steady", // "steady" | "swirl" | "gust"
+  windTimer: 0,
   stars: [],
   vaporParticles: [],
+  impactEffects: [],
   vials: [],
   elapsed: 0,
 };
@@ -332,10 +335,45 @@ function drawReagentFlask(cx, cy, heatPercent) {
 
 function drawVaporParticle(p) {
   ctx.save();
-  ctx.fillStyle = `rgba(44, 242, 255, ${p.alpha.toFixed(3)})`;
+  const isPure = p.purity >= 0.6;
+  const color = isPure ? "44, 242, 255" : "255, 157, 59";
+  ctx.fillStyle = `rgba(${color}, ${p.alpha.toFixed(3)})`;
+  ctx.shadowColor = isPure ? "#2cf2ff" : "#ff9d3b";
+  ctx.shadowBlur = isPure ? 10 : 6;
   ctx.beginPath();
   ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+}
+
+function drawImpactEffect(fx) {
+  ctx.save();
+  ctx.strokeStyle = `rgba(${fx.rgb}, ${fx.alpha.toFixed(3)})`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(fx.x, fx.y, fx.r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawWindBadge() {
+  ctx.save();
+  ctx.font = "700 11px Inter, system-ui, sans-serif";
+  ctx.textAlign = "right";
+  const label = state.windMode.toUpperCase();
+  const color =
+    state.windMode === "gust"
+      ? "#ff9d3b"
+      : state.windMode === "swirl"
+        ? "#c084fc"
+        : "#2cf2ff";
+  ctx.fillStyle = "rgba(13, 19, 36, 0.78)";
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(CANVAS_WIDTH - 156, 16, 140, 26);
+  ctx.strokeRect(CANVAS_WIDTH - 156, 16, 140, 26);
+  ctx.fillStyle = color;
+  ctx.fillText(`WIND: ${label}`, CANVAS_WIDTH - 28, 33);
   ctx.restore();
 }
 
@@ -477,24 +515,126 @@ function update(dt) {
     }
   }
 
-  // Spawn vapor particles at nozzle only when condenser is active (or preview mode)
-  if ((state.condenserActive || state.mode === "title") && Math.random() < dt * 10) {
+  // Cycle wind conditions periodically for varied vapor movement
+  state.windTimer += dt;
+  if (state.windTimer > 6.5) {
+    state.windTimer = 0;
+    const modes = ["steady", "swirl", "gust"];
+    const nextIdx = (modes.indexOf(state.windMode) + 1) % modes.length;
+    state.windMode = modes[nextIdx];
+  }
+
+  // Spawn rising vapor inside/above the reagent flask
+  if (Math.random() < dt * (state.condenserActive ? 10 : 5)) {
+    const purity = state.heat >= 40 && state.heat <= 75 ? 0.92 : 0.35;
     state.vaporParticles.push({
-      x: 580 + (Math.random() - 0.5) * 10,
-      y: 312,
-      vy: 48 + Math.random() * 24,
+      zone: "flask",
+      x: 290 + (Math.random() - 0.5) * 26,
+      y: 265 + Math.random() * 14,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -(38 + Math.random() * 22),
       r: 3 + Math.random() * 3.5,
-      alpha: 0.85,
+      purity,
+      alpha: 0.72,
     });
   }
 
-  // Update vapor particles
+  // Spawn falling vapor droplets from the condenser nozzle when active (or preview mode)
+  if ((state.condenserActive || state.mode === "title") && Math.random() < dt * 11) {
+    const purity = state.heat >= 40 && state.heat <= 75 ? 0.95 : 0.4;
+    state.vaporParticles.push({
+      zone: "nozzle",
+      x: 580 + (Math.random() - 0.5) * 10,
+      y: 312,
+      vx: (Math.random() - 0.5) * 18,
+      vy: 56 + Math.random() * 26,
+      r: 3 + Math.random() * 3.8,
+      purity,
+      alpha: 0.88,
+    });
+  }
+
+  // Update vapor particles with wind patterns & flask/conveyor interactions
   for (let i = state.vaporParticles.length - 1; i >= 0; i--) {
     const p = state.vaporParticles[i];
+
+    // Wind offset
+    let windX = 0;
+    if (state.windMode === "swirl") {
+      windX = Math.sin(state.elapsed * 4.5 + p.y * 0.06) * 42;
+    } else if (state.windMode === "gust") {
+      windX = 32 + Math.sin(state.elapsed * 7) * 28;
+    }
+
+    p.x += (p.vx + windX) * dt;
     p.y += p.vy * dt;
-    p.alpha -= dt * 0.75;
-    if (p.alpha <= 0 || p.y > 392) {
+    p.alpha -= dt * (p.zone === "flask" ? 0.65 : 0.55);
+
+    // Flask neck boundary glow / bounce
+    if (p.zone === "flask" && p.y < 180) {
+      state.impactEffects.push({
+        x: 290,
+        y: 205,
+        r: 6,
+        alpha: 0.55,
+        rgb: p.purity >= 0.6 ? "44, 242, 255" : "255, 157, 59",
+      });
       state.vaporParticles.splice(i, 1);
+      continue;
+    }
+
+    // Conveyor & vial collision interaction
+    if (p.zone === "nozzle") {
+      let hitVial = null;
+      for (const vial of state.vials) {
+        if (Math.abs(p.x - vial.x) < 20 && p.y >= 344 && p.y <= 394) {
+          hitVial = vial;
+          break;
+        }
+      }
+
+      if (hitVial) {
+        const isPure = p.purity >= 0.6;
+        if (isPure && hitVial.fill < 1) {
+          hitVial.fill = Math.min(1, hitVial.fill + 0.09);
+          hitVial.state = hitVial.fill >= 0.95 ? "pure" : "filling";
+        }
+        state.impactEffects.push({
+          x: p.x,
+          y: Math.min(p.y, 352),
+          r: 4,
+          alpha: 0.85,
+          rgb: isPure ? "44, 242, 255" : "255, 157, 59",
+        });
+        state.vaporParticles.splice(i, 1);
+        continue;
+      }
+
+      if (p.y >= 392) {
+        state.impactEffects.push({
+          x: p.x,
+          y: 392,
+          r: 3,
+          alpha: 0.6,
+          rgb: "168, 85, 247",
+        });
+        state.vaporParticles.splice(i, 1);
+        continue;
+      }
+    }
+
+    if (p.alpha <= 0) {
+      state.vaporParticles.splice(i, 1);
+    }
+  }
+
+  // Update visual impact ripples
+  for (let i = state.impactEffects.length - 1; i >= 0; i--) {
+    const fx = state.impactEffects[i];
+    fx.r += dt * 42;
+    fx.alpha -= dt * 2.2;
+    if (fx.alpha <= 0) {
+      state.impactEffects.splice(i, 1);
     }
   }
 }
@@ -517,11 +657,15 @@ function render() {
   for (const p of state.vaporParticles) {
     drawVaporParticle(p);
   }
+  for (const fx of state.impactEffects) {
+    drawImpactEffect(fx);
+  }
 
   drawConveyorBelt(state.beltOffset);
   for (const vial of state.vials) {
     drawCollectionVial(vial);
   }
+  drawWindBadge();
 }
 
 // Sync HUD Values
@@ -563,6 +707,9 @@ restartBtn?.addEventListener("click", () => {
   state.crankSparks.length = 0;
   initVials();
   state.vaporParticles.length = 0;
+  state.impactEffects.length = 0;
+  state.windMode = "steady";
+  state.windTimer = 0;
   state.mode = "playing";
   startScreen?.classList.add("is-hidden");
   syncHUD();
