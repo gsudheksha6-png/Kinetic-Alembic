@@ -42,7 +42,7 @@ const state = {
   score: 0,
   timeRemaining: 90,
   elixirsCollected: 0,
-  elixirsTarget: 4,
+  elixirsTarget: 3,
   heat: 28,
   momentum: 0,
   condenserActive: false,
@@ -129,6 +129,15 @@ function triggerCondensation() {
       timer: 1.7,
     };
     state.impactEffects.push({ x: 580, y: 310, r: 10, alpha: 1, rgb: "44, 242, 255" });
+
+    if (state.elixirsCollected >= state.elixirsTarget) {
+      state.mode = "won";
+      state.feedback = {
+        text: "LEVEL 1 COMPLETE! 3 PURE ELIXIRS COLLECTED!",
+        color: "#2cf2ff",
+        timer: 99,
+      };
+    }
   } else {
     const pct = Math.round(quality * 100);
     state.feedback = {
@@ -577,6 +586,18 @@ function update(dt) {
 
   // Momentum-crank physics
   if (state.mode === "playing") {
+    // Level 1 countdown timer
+    state.timeRemaining = Math.max(0, state.timeRemaining - dt);
+    if (state.timeRemaining <= 0) {
+      state.mode = "lost";
+      state.feedback = {
+        text: "TIME EXPIRED! CLICK RESTART TO TRY AGAIN",
+        color: "#ff4d6d",
+        timer: 99,
+      };
+      return;
+    }
+
     const inputDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     state.crankInputDir = inputDir;
 
@@ -658,7 +679,7 @@ function update(dt) {
     state.beltFlashTimer = 1.1;
   }
 
-  if (state.mode === "playing" && !state.beltInterrupted) {
+  if (state.mode === "playing" && !state.beltInterrupted && state.level > 1) {
     state.beltTimer += dt;
     if (state.beltTimer > 12) {
       state.beltTimer = 0;
@@ -684,13 +705,17 @@ function update(dt) {
     }
   }
 
-  // Cycle wind conditions periodically for varied vapor movement
-  state.windTimer += dt;
-  if (state.windTimer > 6.5) {
-    state.windTimer = 0;
-    const modes = ["steady", "swirl", "gust"];
-    const nextIdx = (modes.indexOf(state.windMode) + 1) % modes.length;
-    state.windMode = modes[nextIdx];
+  // Cycle wind conditions periodically (Level 1 stays steady for tutorial control)
+  if (state.level > 1) {
+    state.windTimer += dt;
+    if (state.windTimer > 6.5) {
+      state.windTimer = 0;
+      const modes = ["steady", "swirl", "gust"];
+      const nextIdx = (modes.indexOf(state.windMode) + 1) % modes.length;
+      state.windMode = modes[nextIdx];
+    }
+  } else {
+    state.windMode = "steady";
   }
 
   // Spawn rising vapor inside/above the reagent flask
@@ -871,6 +896,33 @@ function render() {
     drawCollectionVial(vial);
   }
   drawWindBadge();
+
+  // Dynamic Level 1 tutorial guidance bar
+  if (state.mode === "playing" && state.level === 1) {
+    const remaining = Math.max(0, state.elixirsTarget - state.elixirsCollected);
+    let hint = "";
+    if (state.heat >= 68) {
+      hint = "TIP: Flask is getting hot! Release crank briefly to cool down before 85%.";
+    } else if (state.momentum < MOMENTUM_ACTIVATION_THRESHOLD) {
+      hint = "STEP 1: Hold D or → to spin the crank and build momentum (35%+).";
+    } else if (state.elixirsCollected === 0) {
+      hint = "STEP 2: Press SPACE or click Condense to distill your first pure elixir!";
+    } else {
+      hint = `NICE! Keep heat below 85% and collect ${remaining} more pure elixir${remaining === 1 ? "" : "s"}.`;
+    }
+
+    ctx.save();
+    ctx.fillStyle = "rgba(13, 19, 36, 0.82)";
+    ctx.strokeStyle = "rgba(44, 242, 255, 0.45)";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(160, CANVAS_HEIGHT - 44, CANVAS_WIDTH - 320, 30);
+    ctx.strokeRect(160, CANVAS_HEIGHT - 44, CANVAS_WIDTH - 320, 30);
+    ctx.font = "600 12px Inter, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = state.heat >= 68 ? "#ff9d3b" : "#dff6ff";
+    ctx.fillText(hint, CANVAS_WIDTH / 2, CANVAS_HEIGHT - 25);
+    ctx.restore();
+  }
 
   if (state.feedback) {
     ctx.save();
