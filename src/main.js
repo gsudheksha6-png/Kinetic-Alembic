@@ -557,13 +557,15 @@ function drawWindBadge() {
   ctx.save();
   ctx.font = "700 11px Inter, system-ui, sans-serif";
   ctx.textAlign = "right";
-  const label = state.windMode.toUpperCase();
+  const label = state.windMode === "lull" ? "GUST LULL" : state.windMode.toUpperCase();
   const color =
     state.windMode === "gust"
       ? "#ff9d3b"
       : state.windMode === "swirl"
         ? "#c084fc"
-        : "#2cf2ff";
+        : state.windMode === "lull"
+          ? "#94a3b8"
+          : "#2cf2ff";
   ctx.fillStyle = "rgba(13, 19, 36, 0.78)";
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.5;
@@ -718,8 +720,9 @@ function update(dt) {
     state.crankAngle += state.crankVelocity * dt;
 
     // Accumulate momentum energy consistently when cranking, with hard limits [0, MOMENTUM_MAX]
-    const energyGain = Math.abs(state.crankVelocity) * (inputDir !== 0 ? 5.2 : 0.8);
-    const energyDecay = inputDir === 0 ? 14 : 6;
+    const windEnergyFactor = state.windMode === "lull" ? 0.8 : state.windMode === "gust" ? 1.15 : 1;
+    const energyGain = Math.abs(state.crankVelocity) * (inputDir !== 0 ? 5.2 : 0.8) * windEnergyFactor;
+    const energyDecay = (inputDir === 0 ? 14 : 6) * (state.windMode === "lull" ? 1.25 : 1);
     state.momentum += (energyGain - energyDecay) * dt;
     state.momentum = Math.max(0, Math.min(MOMENTUM_MAX, state.momentum));
 
@@ -771,7 +774,11 @@ function update(dt) {
     }
   }
 
-  const effectiveBeltVel = state.beltInterrupted ? 0 : state.beltSpeed * state.beltDir * speedScale;
+  const windSpeedMultiplier =
+    state.windMode === "lull" ? 0.45 : state.windMode === "gust" ? 1.25 : 1;
+  const effectiveBeltVel = state.beltInterrupted
+    ? 0
+    : state.beltSpeed * state.beltDir * speedScale * windSpeedMultiplier;
   state.beltOffset += effectiveBeltVel * dt;
 
   // Move vials smoothly across their assigned conveyor lane
@@ -794,9 +801,17 @@ function update(dt) {
     state.windTimer += dt;
     if (state.windTimer > 6.5) {
       state.windTimer = 0;
-      const modes = ["steady", "swirl", "gust"];
+      const modes = ["steady", "swirl", "gust", "lull"];
       const nextIdx = (modes.indexOf(state.windMode) + 1) % modes.length;
       state.windMode = modes[nextIdx];
+      state.feedback = {
+        text:
+          state.windMode === "lull"
+            ? "GUST LULL: SYSTEM SLOWING — CRANK HARDER!"
+            : `WIND SHIFT: ${state.windMode.toUpperCase()}`,
+        color: state.windMode === "lull" ? "#94a3b8" : state.windMode === "gust" ? "#ff9d3b" : "#c084fc",
+        timer: 1.8,
+      };
     }
   } else {
     state.windMode = "steady";
