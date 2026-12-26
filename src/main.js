@@ -2,6 +2,8 @@
 
 const CANVAS_WIDTH = 960;
 const CANVAS_HEIGHT = 540;
+const MOMENTUM_MAX = 100;
+const MOMENTUM_ACTIVATION_THRESHOLD = 35;
 
 const canvas = document.getElementById("game-canvas");
 const ctx = canvas.getContext("2d");
@@ -39,6 +41,7 @@ const state = {
   elixirsTarget: 4,
   heat: 28,
   momentum: 0,
+  condenserActive: false,
   crankAngle: 0,
   crankVelocity: 0,
   crankMaxVelocity: 10,
@@ -143,16 +146,25 @@ function drawLaboratoryFrame() {
   ctx.stroke();
 
   // Condenser pipe from reagent flask to conveyor nozzle
+  const condenserOn = state.condenserActive;
   ctx.save();
-  ctx.strokeStyle = "rgba(44, 242, 255, 0.28)";
+  ctx.strokeStyle = condenserOn
+    ? "rgba(44, 242, 255, 0.52)"
+    : "rgba(120, 140, 180, 0.22)";
   ctx.lineWidth = 18;
   ctx.lineCap = "round";
+  if (condenserOn) {
+    ctx.shadowColor = "#2cf2ff";
+    ctx.shadowBlur = 16;
+  }
   ctx.beginPath();
   ctx.moveTo(290, 210);
   ctx.bezierCurveTo(290, 105, 580, 105, 580, 295);
   ctx.stroke();
 
-  ctx.strokeStyle = "rgba(180, 248, 255, 0.55)";
+  ctx.strokeStyle = condenserOn
+    ? "rgba(180, 252, 255, 0.85)"
+    : "rgba(148, 163, 184, 0.35)";
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(290, 210);
@@ -160,11 +172,24 @@ function drawLaboratoryFrame() {
   ctx.stroke();
 
   // Drip nozzle
-  ctx.fillStyle = "#1e2948";
-  ctx.strokeStyle = "#2cf2ff";
+  ctx.fillStyle = condenserOn ? "#1b334f" : "#1e2948";
+  ctx.strokeStyle = condenserOn ? "#2cf2ff" : "rgba(148, 163, 184, 0.5)";
   ctx.lineWidth = 2;
   ctx.fillRect(566, 292, 28, 18);
   ctx.strokeRect(566, 292, 28, 18);
+
+  // Condenser status indicator badge
+  ctx.shadowBlur = 0;
+  ctx.font = "700 11px Inter, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillStyle = condenserOn ? "#2cf2ff" : "rgba(180, 195, 220, 0.72)";
+  ctx.fillText(
+    condenserOn
+      ? "CONDENSER: ACTIVE"
+      : `CONDENSER: NEED ${MOMENTUM_ACTIVATION_THRESHOLD}% MOMENTUM`,
+    435,
+    126
+  );
   ctx.restore();
 }
 
@@ -412,11 +437,20 @@ function update(dt) {
       Math.min(state.crankMaxVelocity, state.crankVelocity)
     );
     state.crankAngle += state.crankVelocity * dt;
-    state.momentum = (Math.abs(state.crankVelocity) / state.crankMaxVelocity) * 100;
+
+    // Accumulate momentum energy consistently when cranking, with hard limits [0, MOMENTUM_MAX]
+    const energyGain = Math.abs(state.crankVelocity) * (inputDir !== 0 ? 5.2 : 0.8);
+    const energyDecay = inputDir === 0 ? 14 : 6;
+    state.momentum += (energyGain - energyDecay) * dt;
+    state.momentum = Math.max(0, Math.min(MOMENTUM_MAX, state.momentum));
+
+    // Condensation mechanism requires sufficient momentum
+    state.condenserActive = state.momentum >= MOMENTUM_ACTIVATION_THRESHOLD;
   } else {
     state.crankInputDir = 0;
     state.crankAngle += dt * 1.1;
     state.momentum = 0;
+    state.condenserActive = false;
   }
 
   // Update crank feedback sparks
@@ -443,14 +477,14 @@ function update(dt) {
     }
   }
 
-  // Spawn simple vapor particles at nozzle
-  if (Math.random() < dt * 8) {
+  // Spawn vapor particles at nozzle only when condenser is active (or preview mode)
+  if ((state.condenserActive || state.mode === "title") && Math.random() < dt * 10) {
     state.vaporParticles.push({
       x: 580 + (Math.random() - 0.5) * 10,
       y: 312,
-      vy: 42 + Math.random() * 22,
+      vy: 48 + Math.random() * 24,
       r: 3 + Math.random() * 3.5,
-      alpha: 0.75,
+      alpha: 0.85,
     });
   }
 
@@ -523,6 +557,7 @@ restartBtn?.addEventListener("click", () => {
   state.elixirsCollected = 0;
   state.heat = 28;
   state.momentum = 0;
+  state.condenserActive = false;
   state.crankVelocity = 0;
   state.crankInputDir = 0;
   state.crankSparks.length = 0;
