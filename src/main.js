@@ -52,6 +52,11 @@ const state = {
   crankInputDir: 0,
   crankSparks: [],
   beltOffset: 0,
+  beltSpeed: 75,
+  beltDir: 1, // 1 = right, -1 = left
+  beltInterrupted: false,
+  beltFlashTimer: 0,
+  beltTimer: 0,
   windMode: "steady", // "steady" | "swirl" | "gust"
   windTimer: 0,
   stars: [],
@@ -487,27 +492,52 @@ function drawWindBadge() {
 function drawConveyorBelt(offset) {
   const y = 392;
   const height = 24;
+  const isFlashing = state.beltFlashTimer > 0;
+  const isInterrupted = state.beltInterrupted;
 
   ctx.save();
   // Belt track
-  ctx.fillStyle = "#161f38";
+  ctx.fillStyle = isInterrupted ? "#2b1624" : "#161f38";
   ctx.fillRect(0, y, CANVAS_WIDTH, height);
 
-  ctx.strokeStyle = "rgba(168, 85, 247, 0.55)";
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = isInterrupted
+    ? "#ff4d6d"
+    : isFlashing
+      ? "#ff9d3b"
+      : "rgba(168, 85, 247, 0.55)";
+  ctx.lineWidth = isFlashing || isInterrupted ? 3 : 2;
   ctx.strokeRect(0, y, CANVAS_WIDTH, height);
 
-  // Moving chevron slats
-  ctx.strokeStyle = "rgba(44, 242, 255, 0.35)";
+  // Moving directional chevrons
+  ctx.strokeStyle = isInterrupted
+    ? "rgba(255, 77, 109, 0.65)"
+    : isFlashing
+      ? "rgba(255, 157, 59, 0.85)"
+      : "rgba(44, 242, 255, 0.45)";
   ctx.lineWidth = 3;
   const spacing = 48;
   const shift = ((offset % spacing) + spacing) % spacing;
+  const arrowDir = state.beltDir;
   for (let x = -spacing + shift; x < CANVAS_WIDTH + spacing; x += spacing) {
     ctx.beginPath();
-    ctx.moveTo(x, y + 4);
-    ctx.lineTo(x + 12, y + height - 4);
+    ctx.moveTo(x - 6 * arrowDir, y + 5);
+    ctx.lineTo(x + 6 * arrowDir, y + height / 2);
+    ctx.lineTo(x - 6 * arrowDir, y + height - 5);
     ctx.stroke();
   }
+
+  // Flow direction indicator badge on left side of belt
+  ctx.font = "700 11px Inter, system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillStyle = isInterrupted
+    ? "#ff4d6d"
+    : isFlashing
+      ? "#ff9d3b"
+      : "#2cf2ff";
+  const statusText = isInterrupted
+    ? "CONVEYOR: HALTED (OVERHEAT)"
+    : `CONVEYOR FLOW: ${arrowDir > 0 ? "RIGHT →" : "← LEFT"}`;
+  ctx.fillText(statusText, 16, y + height + 18);
   ctx.restore();
 }
 
@@ -618,14 +648,37 @@ function update(dt) {
     }
   }
 
-  // Idle / preview animation for belt
-  state.beltOffset += dt * 75 * speedScale;
+  // Conveyor interruption on overheat & periodic direction shift during gameplay
+  if (state.beltFlashTimer > 0) {
+    state.beltFlashTimer = Math.max(0, state.beltFlashTimer - dt);
+  }
+  const shouldInterrupt = state.mode === "playing" && state.heat >= HEAT_OVERHEAT_LIMIT;
+  if (shouldInterrupt !== state.beltInterrupted) {
+    state.beltInterrupted = shouldInterrupt;
+    state.beltFlashTimer = 1.1;
+  }
 
-  // Move vials smoothly across conveyor
+  if (state.mode === "playing" && !state.beltInterrupted) {
+    state.beltTimer += dt;
+    if (state.beltTimer > 12) {
+      state.beltTimer = 0;
+      state.beltDir *= -1;
+      state.beltFlashTimer = 1.0;
+    }
+  }
+
+  const effectiveBeltVel = state.beltInterrupted ? 0 : state.beltSpeed * state.beltDir * speedScale;
+  state.beltOffset += effectiveBeltVel * dt;
+
+  // Move vials smoothly across conveyor in current flow direction
   for (const vial of state.vials) {
-    vial.x += dt * 75 * speedScale;
+    vial.x += effectiveBeltVel * dt;
     if (vial.x > CANVAS_WIDTH + 40) {
       vial.x = -40;
+      vial.fill = 0;
+      vial.state = "empty";
+    } else if (vial.x < -40) {
+      vial.x = CANVAS_WIDTH + 40;
       vial.fill = 0;
       vial.state = "empty";
     }
@@ -684,6 +737,10 @@ function update(dt) {
 
     p.x += (p.vx + windX) * dt;
     p.y += p.vy * dt;
+    // Particles near the conveyor surface are carried along by the belt flow
+    if (p.zone === "nozzle" && p.y >= 362) {
+      p.x += effectiveBeltVel * 0.65 * dt;
+    }
     p.alpha -= dt * (p.zone === "flask" ? 0.65 : 0.55);
 
     // Warning glow when approaching dangerous heat
