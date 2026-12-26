@@ -950,6 +950,17 @@ function update(dt) {
   state.elapsed += dt;
   const speedScale = state.mode === "playing" ? 1 : 0.45;
 
+  // Cap transient particle arrays for consistent 60fps performance
+  if (state.vaporParticles.length > 90) {
+    state.vaporParticles.splice(0, state.vaporParticles.length - 90);
+  }
+  if (state.crankSparks.length > 40) {
+    state.crankSparks.splice(0, state.crankSparks.length - 40);
+  }
+  if (state.impactEffects.length > 32) {
+    state.impactEffects.splice(0, state.impactEffects.length - 32);
+  }
+
   // Momentum-crank physics
   if (state.mode === "playing") {
     // Level 1 countdown timer
