@@ -43,6 +43,7 @@ const state = {
   timeRemaining: 90,
   elixirsCollected: 0,
   elixirsTarget: 3,
+  condensationCount: 0,
   activeLane: 0, // 0 = Upper Lane (1), 1 = Lower Lane (2)
   heatLimit: HEAT_OVERHEAT_LIMIT,
   heat: 28,
@@ -94,8 +95,21 @@ function triggerCondensation() {
     return;
   }
 
-  // Increase heat during condensation
+  // Increase heat during condensation and track activation count
   state.heat = Math.min(HEAT_MAX, state.heat + 14);
+  state.condensationCount += 1;
+
+  // Special mechanic: reverse conveyor directions after every 3rd condensation activation
+  const triggeredReversal = state.condensationCount % 3 === 0;
+  if (triggeredReversal) {
+    state.beltDir *= -1;
+    state.beltFlashTimer = 1.4;
+    for (const p of state.vaporParticles) {
+      if (p.zone === "nozzle") {
+        p.vx += state.beltDir * 35;
+      }
+    }
+  }
 
   // Calculate elixir quality from heat, momentum, and wind stability
   const heatOptimal = state.heat >= 40 && state.heat <= 75;
@@ -126,8 +140,10 @@ function triggerCondensation() {
     state.score += Math.round(100 * quality);
     state.elixirsCollected += 1;
     state.feedback = {
-      text: `PURE ELIXIR CONDENSED! (${pct}%)`,
-      color: "#2cf2ff",
+      text: triggeredReversal
+        ? `PURE ELIXIR (${pct}%) — CONVEYOR REVERSED!`
+        : `PURE ELIXIR CONDENSED! (${pct}%)`,
+      color: triggeredReversal ? "#ff9d3b" : "#2cf2ff",
       timer: 1.7,
     };
     state.impactEffects.push({ x: 580, y: 310, r: 10, alpha: 1, rgb: "44, 242, 255" });
@@ -152,7 +168,9 @@ function triggerCondensation() {
   } else {
     const pct = Math.round(quality * 100);
     state.feedback = {
-      text: `IMPURE CONDENSATION (${pct}%)`,
+      text: triggeredReversal
+        ? `IMPURE (${pct}%) — CONVEYOR REVERSED!`
+        : `IMPURE CONDENSATION (${pct}%)`,
       color: "#ff9d3b",
       timer: 1.7,
     };
@@ -231,6 +249,7 @@ function startLevel(levelNum) {
   state.timeRemaining = levelNum === 1 ? 90 : 75;
   state.elixirsCollected = 0;
   state.elixirsTarget = levelNum === 1 ? 3 : 5;
+  state.condensationCount = 0;
   state.heatLimit = levelNum === 1 ? HEAT_OVERHEAT_LIMIT : 75;
   state.activeLane = 0;
   state.heat = 28;
