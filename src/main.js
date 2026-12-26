@@ -38,14 +38,44 @@ const state = {
   elixirsCollected: 0,
   elixirsTarget: 4,
   heat: 28,
-  momentum: 18,
+  momentum: 0,
   crankAngle: 0,
+  crankVelocity: 0,
+  crankMaxVelocity: 10,
+  crankInputDir: 0,
+  crankSparks: [],
   beltOffset: 0,
   stars: [],
   vaporParticles: [],
   vials: [],
   elapsed: 0,
 };
+
+// Keyboard Input State
+const keys = {
+  left: false,
+  right: false,
+};
+
+window.addEventListener("keydown", (e) => {
+  if (e.code === "KeyA" || e.code === "ArrowLeft") {
+    keys.left = true;
+    e.preventDefault();
+  } else if (e.code === "KeyD" || e.code === "ArrowRight") {
+    keys.right = true;
+    e.preventDefault();
+  } else if (e.code === "KeyR" && state.mode === "playing") {
+    restartBtn?.click();
+  }
+});
+
+window.addEventListener("keyup", (e) => {
+  if (e.code === "KeyA" || e.code === "ArrowLeft") {
+    keys.left = false;
+  } else if (e.code === "KeyD" || e.code === "ArrowRight") {
+    keys.right = false;
+  }
+});
 
 // Initialize Stars
 function initStars(count = 75) {
@@ -138,20 +168,43 @@ function drawLaboratoryFrame() {
   ctx.restore();
 }
 
-function drawCrankMechanism(cx, cy, radius, angle) {
+function drawCrankMechanism(cx, cy, radius, angle, velocity, inputDir) {
+  const speedRatio = Math.min(1, Math.abs(velocity) / state.crankMaxVelocity);
+
   ctx.save();
   ctx.translate(cx, cy);
 
-  // Outer glow ring
-  ctx.strokeStyle = "rgba(168, 85, 247, 0.45)";
-  ctx.lineWidth = 4;
+  // Outer glow ring scales with momentum
+  ctx.strokeStyle =
+    inputDir > 0
+      ? "rgba(44, 242, 255, 0.85)"
+      : inputDir < 0
+        ? "rgba(255, 157, 59, 0.85)"
+        : `rgba(168, 85, 247, ${(0.35 + speedRatio * 0.45).toFixed(2)})`;
+  ctx.lineWidth = 4 + speedRatio * 3;
   ctx.beginPath();
   ctx.arc(0, 0, radius + 8, 0, Math.PI * 2);
   ctx.stroke();
 
+  // Active directional torque arc feedback
+  if (inputDir !== 0) {
+    ctx.save();
+    ctx.strokeStyle = inputDir > 0 ? "#2cf2ff" : "#ff9d3b";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.shadowColor = inputDir > 0 ? "#2cf2ff" : "#ff9d3b";
+    ctx.shadowBlur = 14;
+    const startA = angle - inputDir * 0.9;
+    const endA = angle;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius + 18, Math.min(startA, endA), Math.max(startA, endA));
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Flywheel body
   ctx.fillStyle = "#141d38";
-  ctx.strokeStyle = "#2cf2ff";
+  ctx.strokeStyle = speedRatio > 0.6 ? "#2cf2ff" : "#7dd3fc";
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
@@ -160,7 +213,7 @@ function drawCrankMechanism(cx, cy, radius, angle) {
 
   // Rotating spokes
   ctx.rotate(angle);
-  ctx.strokeStyle = "#a855f7";
+  ctx.strokeStyle = inputDir < 0 ? "#ff9d3b" : "#a855f7";
   ctx.lineWidth = 5;
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2;
@@ -170,11 +223,17 @@ function drawCrankMechanism(cx, cy, radius, angle) {
     ctx.stroke();
   }
 
-  // Crank handle knob
-  ctx.fillStyle = "#2cf2ff";
+  // Crank handle knob with glow when active
+  ctx.save();
+  if (inputDir !== 0 || speedRatio > 0.25) {
+    ctx.shadowColor = inputDir < 0 ? "#ff9d3b" : "#2cf2ff";
+    ctx.shadowBlur = 14;
+  }
+  ctx.fillStyle = inputDir < 0 ? "#ff9d3b" : "#2cf2ff";
   ctx.beginPath();
-  ctx.arc(radius * 0.72, 0, 10, 0, Math.PI * 2);
+  ctx.arc(radius * 0.72, 0, 10 + (inputDir !== 0 ? 2 : 0), 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 
   // Center hub
   ctx.fillStyle = "#e2e8f0";
@@ -182,6 +241,24 @@ function drawCrankMechanism(cx, cy, radius, angle) {
   ctx.arc(0, 0, 10, 0, Math.PI * 2);
   ctx.fill();
 
+  ctx.restore();
+
+  // Render crank feedback sparks
+  for (const s of state.crankSparks) {
+    ctx.save();
+    ctx.fillStyle = s.color.replace("ALPHA", s.alpha.toFixed(3));
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Subtle control hint below the crank
+  ctx.save();
+  ctx.font = "700 12px Inter, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillStyle = inputDir !== 0 ? "#2cf2ff" : "rgba(180, 200, 230, 0.7)";
+  ctx.fillText("A / D  OR  ← / →", cx, cy + radius + 34);
   ctx.restore();
 }
 
@@ -298,8 +375,62 @@ function update(dt) {
   state.elapsed += dt;
   const speedScale = state.mode === "playing" ? 1 : 0.45;
 
-  // Idle / preview animation for crank and belt
-  state.crankAngle += dt * 1.4 * speedScale;
+  // Momentum-crank physics
+  if (state.mode === "playing") {
+    const inputDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    state.crankInputDir = inputDir;
+
+    const torque = 12.5;
+    const drag = 2.6;
+
+    if (inputDir !== 0) {
+      state.crankVelocity += inputDir * torque * dt;
+      // Spawn visual feedback sparks off the crank handle
+      if (Math.random() < dt * 28) {
+        const handleX = 135 + Math.cos(state.crankAngle) * (58 * 0.72);
+        const handleY = 305 + Math.sin(state.crankAngle) * (58 * 0.72);
+        state.crankSparks.push({
+          x: handleX,
+          y: handleY,
+          vx: (Math.random() - 0.5) * 90,
+          vy: (Math.random() - 0.5) * 90,
+          r: 2 + Math.random() * 2.5,
+          alpha: 0.95,
+          color: inputDir > 0 ? "rgba(44, 242, 255, ALPHA)" : "rgba(255, 157, 59, ALPHA)",
+        });
+      }
+    } else {
+      // Natural angular friction / coasting
+      state.crankVelocity *= Math.max(0, 1 - drag * dt);
+      if (Math.abs(state.crankVelocity) < 0.04) {
+        state.crankVelocity = 0;
+      }
+    }
+
+    state.crankVelocity = Math.max(
+      -state.crankMaxVelocity,
+      Math.min(state.crankMaxVelocity, state.crankVelocity)
+    );
+    state.crankAngle += state.crankVelocity * dt;
+    state.momentum = (Math.abs(state.crankVelocity) / state.crankMaxVelocity) * 100;
+  } else {
+    state.crankInputDir = 0;
+    state.crankAngle += dt * 1.1;
+    state.momentum = 0;
+  }
+
+  // Update crank feedback sparks
+  for (let i = state.crankSparks.length - 1; i >= 0; i--) {
+    const s = state.crankSparks[i];
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.alpha -= dt * 2.4;
+    if (s.alpha <= 0) {
+      state.crankSparks.splice(i, 1);
+    }
+  }
+
+  // Idle / preview animation for belt
   state.beltOffset += dt * 75 * speedScale;
 
   // Move vials smoothly across conveyor
@@ -339,7 +470,14 @@ function render() {
   ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
   drawSpaceBackground(state.elapsed);
   drawLaboratoryFrame();
-  drawCrankMechanism(135, 305, 58, state.crankAngle);
+  drawCrankMechanism(
+    135,
+    305,
+    58,
+    state.crankAngle,
+    state.crankVelocity,
+    state.crankInputDir
+  );
   drawReagentFlask(290, 290, state.heat);
 
   for (const p of state.vaporParticles) {
@@ -384,7 +522,10 @@ restartBtn?.addEventListener("click", () => {
   state.timeRemaining = 90;
   state.elixirsCollected = 0;
   state.heat = 28;
-  state.momentum = 18;
+  state.momentum = 0;
+  state.crankVelocity = 0;
+  state.crankInputDir = 0;
+  state.crankSparks.length = 0;
   initVials();
   state.vaporParticles.length = 0;
   state.mode = "playing";
