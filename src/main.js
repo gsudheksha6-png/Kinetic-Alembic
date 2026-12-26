@@ -43,6 +43,8 @@ const state = {
   timeRemaining: 90,
   elixirsCollected: 0,
   elixirsTarget: 3,
+  activeLane: 0, // 0 = Upper Lane (1), 1 = Lower Lane (2)
+  heatLimit: HEAT_OVERHEAT_LIMIT,
   heat: 28,
   momentum: 0,
   condenserActive: false,
@@ -82,9 +84,9 @@ function triggerCondensation() {
   }
 
   // Prevent condensation when flask temperature exceeds the permitted limit
-  if (state.heat >= HEAT_OVERHEAT_LIMIT) {
+  if (state.heat >= state.heatLimit) {
     state.feedback = {
-      text: `OVERHEAT! WAIT FOR FLASK TO COOL (< ${HEAT_OVERHEAT_LIMIT}%)`,
+      text: `OVERHEAT! WAIT FOR FLASK TO COOL (< ${state.heatLimit}%)`,
       color: "#ff4d6d",
       timer: 1.8,
     };
@@ -131,12 +133,21 @@ function triggerCondensation() {
     state.impactEffects.push({ x: 580, y: 310, r: 10, alpha: 1, rgb: "44, 242, 255" });
 
     if (state.elixirsCollected >= state.elixirsTarget) {
-      state.mode = "won";
-      state.feedback = {
-        text: "LEVEL 1 COMPLETE! 3 PURE ELIXIRS COLLECTED!",
-        color: "#2cf2ff",
-        timer: 99,
-      };
+      if (state.level === 1) {
+        state.mode = "won";
+        state.feedback = {
+          text: "LEVEL 1 COMPLETE! PRESS ENTER FOR LEVEL 2",
+          color: "#2cf2ff",
+          timer: 99,
+        };
+      } else {
+        state.mode = "won";
+        state.feedback = {
+          text: "VICTORY! ALL LEVEL 2 ELIXIRS COLLECTED!",
+          color: "#2cf2ff",
+          timer: 99,
+        };
+      }
     }
   } else {
     const pct = Math.round(quality * 100);
@@ -167,8 +178,14 @@ window.addEventListener("keydown", (e) => {
     if (!e.repeat) {
       triggerCondensation();
     }
-  } else if (e.code === "KeyR" && state.mode === "playing") {
-    restartBtn?.click();
+  } else if (e.code === "KeyW" || e.code === "ArrowUp") {
+    state.activeLane = 0;
+  } else if (e.code === "KeyS" || e.code === "ArrowDown") {
+    if (state.level === 2) state.activeLane = 1;
+  } else if (e.code === "Enter" && state.mode === "won" && state.level === 1) {
+    startLevel(2);
+  } else if (e.code === "KeyR" && state.mode !== "title") {
+    startLevel(state.level);
   }
 });
 
@@ -191,14 +208,54 @@ function initStars(count = 75) {
   }));
 }
 
-// Initialize Placeholder Conveyor Vials
+// Initialize Conveyor Vials for Active Level
 function initVials() {
   state.vials = [
-    { x: 180, fill: 0.85, state: "pure" },
-    { x: 420, fill: 0.45, state: "filling" },
-    { x: 660, fill: 0, state: "empty" },
-    { x: 900, fill: 0, state: "empty" },
+    { x: 180, lane: 0, fill: 0.85, state: "pure" },
+    { x: 420, lane: 0, fill: 0.45, state: "filling" },
+    { x: 660, lane: 0, fill: 0, state: "empty" },
+    { x: 900, lane: 0, fill: 0, state: "empty" },
   ];
+  if (state.level === 2) {
+    state.vials.push(
+      { x: 120, lane: 1, fill: 0, state: "empty" },
+      { x: 440, lane: 1, fill: 0.5, state: "filling" },
+      { x: 760, lane: 1, fill: 0, state: "empty" }
+    );
+  }
+}
+
+function startLevel(levelNum) {
+  state.level = levelNum;
+  state.score = levelNum === 1 ? 0 : state.score;
+  state.timeRemaining = levelNum === 1 ? 90 : 75;
+  state.elixirsCollected = 0;
+  state.elixirsTarget = levelNum === 1 ? 3 : 5;
+  state.heatLimit = levelNum === 1 ? HEAT_OVERHEAT_LIMIT : 75;
+  state.activeLane = 0;
+  state.heat = 28;
+  state.momentum = 0;
+  state.condenserActive = false;
+  state.crankVelocity = 0;
+  state.crankInputDir = 0;
+  state.beltSpeed = levelNum === 1 ? 75 : 95;
+  state.beltDir = 1;
+  state.beltTimer = 0;
+  state.beltInterrupted = false;
+  state.beltFlashTimer = 0;
+  state.windMode = "steady";
+  state.windTimer = 0;
+  state.crankSparks.length = 0;
+  state.vaporParticles.length = 0;
+  state.impactEffects.length = 0;
+  state.feedback =
+    levelNum === 2
+      ? { text: "LEVEL 2: TWO LANES! USE W/S OR ↑/↓ TO SWITCH", color: "#c084fc", timer: 2.6 }
+      : null;
+  initVials();
+  state.mode = "playing";
+  startScreen?.classList.add("is-hidden");
+  syncHUD();
 }
 
 // Reusable Drawing Helpers
@@ -498,23 +555,26 @@ function drawWindBadge() {
   ctx.restore();
 }
 
-function drawConveyorBelt(offset) {
-  const y = 392;
+function drawConveyorBelt(offset, y = 392, laneIndex = 0, label = "LANE 1") {
   const height = 24;
   const isFlashing = state.beltFlashTimer > 0;
   const isInterrupted = state.beltInterrupted;
+  const isActive = state.level === 1 || state.activeLane === laneIndex;
+  const arrowDir = laneIndex === 1 ? -state.beltDir : state.beltDir;
 
   ctx.save();
   // Belt track
-  ctx.fillStyle = isInterrupted ? "#2b1624" : "#161f38";
+  ctx.fillStyle = isInterrupted ? "#2b1624" : isActive ? "#161f38" : "#0e1428";
   ctx.fillRect(0, y, CANVAS_WIDTH, height);
 
   ctx.strokeStyle = isInterrupted
     ? "#ff4d6d"
     : isFlashing
       ? "#ff9d3b"
-      : "rgba(168, 85, 247, 0.55)";
-  ctx.lineWidth = isFlashing || isInterrupted ? 3 : 2;
+      : isActive
+        ? "#2cf2ff"
+        : "rgba(168, 85, 247, 0.4)";
+  ctx.lineWidth = isFlashing || isInterrupted || isActive ? 2.5 : 1.5;
   ctx.strokeRect(0, y, CANVAS_WIDTH, height);
 
   // Moving directional chevrons
@@ -522,11 +582,13 @@ function drawConveyorBelt(offset) {
     ? "rgba(255, 77, 109, 0.65)"
     : isFlashing
       ? "rgba(255, 157, 59, 0.85)"
-      : "rgba(44, 242, 255, 0.45)";
+      : isActive
+        ? "rgba(44, 242, 255, 0.55)"
+        : "rgba(168, 85, 247, 0.3)";
   ctx.lineWidth = 3;
   const spacing = 48;
-  const shift = ((offset % spacing) + spacing) % spacing;
-  const arrowDir = state.beltDir;
+  const dirOffset = laneIndex === 1 ? -offset : offset;
+  const shift = ((dirOffset % spacing) + spacing) % spacing;
   for (let x = -spacing + shift; x < CANVAS_WIDTH + spacing; x += spacing) {
     ctx.beginPath();
     ctx.moveTo(x - 6 * arrowDir, y + 5);
@@ -535,26 +597,28 @@ function drawConveyorBelt(offset) {
     ctx.stroke();
   }
 
-  // Flow direction indicator badge on left side of belt
+  // Flow direction indicator badge
   ctx.font = "700 11px Inter, system-ui, sans-serif";
   ctx.textAlign = "left";
   ctx.fillStyle = isInterrupted
     ? "#ff4d6d"
     : isFlashing
       ? "#ff9d3b"
-      : "#2cf2ff";
+      : isActive
+        ? "#2cf2ff"
+        : "#a78bfa";
   const statusText = isInterrupted
-    ? "CONVEYOR: HALTED (OVERHEAT)"
-    : `CONVEYOR FLOW: ${arrowDir > 0 ? "RIGHT →" : "← LEFT"}`;
-  ctx.fillText(statusText, 16, y + height + 18);
+    ? `${label}: HALTED (OVERHEAT)`
+    : `${label}${state.level === 2 && isActive ? " [ACTIVE]" : ""}: ${arrowDir > 0 ? "RIGHT →" : "← LEFT"}`;
+  ctx.fillText(statusText, 16, y + height + 16);
   ctx.restore();
 }
 
 function drawCollectionVial(vial) {
   const x = vial.x;
-  const y = 392;
+  const y = vial.lane === 1 ? 468 : 392;
   const w = 34;
-  const h = 48;
+  const h = 44;
 
   ctx.save();
   // Vial body
@@ -691,9 +755,10 @@ function update(dt) {
   const effectiveBeltVel = state.beltInterrupted ? 0 : state.beltSpeed * state.beltDir * speedScale;
   state.beltOffset += effectiveBeltVel * dt;
 
-  // Move vials smoothly across conveyor in current flow direction
+  // Move vials smoothly across their assigned conveyor lane
   for (const vial of state.vials) {
-    vial.x += effectiveBeltVel * dt;
+    const laneDir = vial.lane === 1 ? -1 : 1;
+    vial.x += effectiveBeltVel * laneDir * dt;
     if (vial.x > CANVAS_WIDTH + 40) {
       vial.x = -40;
       vial.fill = 0;
@@ -891,7 +956,10 @@ function render() {
     drawImpactEffect(fx);
   }
 
-  drawConveyorBelt(state.beltOffset);
+  drawConveyorBelt(state.beltOffset, 392, 0, "LANE 1");
+  if (state.level === 2) {
+    drawConveyorBelt(state.beltOffset, 468, 1, "LANE 2");
+  }
   for (const vial of state.vials) {
     drawCollectionVial(vial);
   }
