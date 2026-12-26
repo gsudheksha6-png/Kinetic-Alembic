@@ -195,17 +195,53 @@ function triggerCondensation() {
     }
   }
 
-  // Calculate elixir quality from heat, momentum, and wind stability
+  // Calculate elixir quality from flask temperature, momentum stability, and nozzle timing
   const heatOptimal = state.heat >= 40 && state.heat <= 75;
-  const momentumFactor = state.momentum / MOMENTUM_MAX;
-  const windBonus = state.windMode === "steady" ? 0.15 : state.windMode === "swirl" ? 0.05 : -0.05;
-  const rawQuality = (heatOptimal ? 0.72 : 0.35) + momentumFactor * 0.25 + windBonus;
+  const momentumStable = state.momentum >= 50 && state.momentum <= 85;
+  const vialAligned = state.vials.some(
+    (v) =>
+      (state.level === 1 || v.lane === state.activeLane) &&
+      Math.abs(v.x - 580) <= 52
+  );
+  const windBonus =
+    state.windMode === "steady" ? 0.1 : state.windMode === "swirl" ? 0.03 : -0.05;
+
+  const rawQuality =
+    (heatOptimal ? 0.48 : 0.22) +
+    (momentumStable ? 0.28 : 0.14) +
+    (vialAligned ? 0.22 : 0.05) +
+    windBonus;
   const quality = Math.max(0.2, Math.min(1, rawQuality));
+  const pct = Math.round(quality * 100);
+
+  // Determine quality tier & visual color
+  const tier =
+    quality >= 0.8 ? "PURE" : quality >= 0.55 ? "HIGH-QUALITY" : "STANDARD";
+  const tierColor =
+    tier === "PURE" ? "#2cf2ff" : tier === "HIGH-QUALITY" ? "#c084fc" : "#ff9d3b";
+  const tierRgb =
+    tier === "PURE"
+      ? "44, 242, 255"
+      : tier === "HIGH-QUALITY"
+        ? "192, 132, 252"
+        : "255, 157, 59";
+  const scoreAward =
+    tier === "PURE" ? 150 : tier === "HIGH-QUALITY" ? 90 : 45;
+
+  // Helpful tip explaining what boosted or lowered quality
+  const tip = !heatOptimal
+    ? "Adjust heat (40–75%)"
+    : !momentumStable
+      ? "Hold steady momentum (50–85%)"
+      : !vialAligned
+        ? "Time drop with a vial"
+        : "Perfect alignment!";
 
   // Transform vapor fraction into a burst of elixir drops
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < (tier === "PURE" ? 8 : 6); i++) {
     state.vaporParticles.push({
       zone: "nozzle",
+      status: "active",
       x: 580 + (Math.random() - 0.5) * 16,
       y: 310 + Math.random() * 6,
       vx: (Math.random() - 0.5) * 28,
@@ -218,20 +254,19 @@ function triggerCondensation() {
 
   // Consume a small pulse of momentum energy
   state.momentum = Math.max(0, state.momentum - 14);
+  state.score += scoreAward;
+  state.impactEffects.push({ x: 580, y: 310, r: tier === "PURE" ? 12 : 9, alpha: 1, rgb: tierRgb });
 
-  if (quality >= 0.7) {
-    const pct = Math.round(quality * 100);
-    state.score += Math.round(100 * quality);
+  if (tier === "PURE") {
     state.elixirsCollected += 1;
     playSound("collect");
     state.feedback = {
       text: triggeredReversal
-        ? `PURE ELIXIR (${pct}%) — CONVEYOR REVERSED!`
-        : `PURE ELIXIR CONDENSED! (${pct}%)`,
-      color: triggeredReversal ? "#ff9d3b" : "#2cf2ff",
-      timer: 1.7,
+        ? `PURE ELIXIR (${pct}%, +${scoreAward}) — CONVEYOR REVERSED!`
+        : `PURE ELIXIR! (${pct}%, +${scoreAward}) • ${tip}`,
+      color: triggeredReversal ? "#ff9d3b" : tierColor,
+      timer: 1.9,
     };
-    state.impactEffects.push({ x: 580, y: 310, r: 10, alpha: 1, rgb: "44, 242, 255" });
 
     if (state.elixirsCollected >= state.elixirsTarget) {
       playSound("win");
@@ -252,15 +287,13 @@ function triggerCondensation() {
     }
   } else {
     playSound("condense");
-    const pct = Math.round(quality * 100);
     state.feedback = {
       text: triggeredReversal
-        ? `IMPURE (${pct}%) — CONVEYOR REVERSED!`
-        : `IMPURE CONDENSATION (${pct}%)`,
-      color: "#ff9d3b",
-      timer: 1.7,
+        ? `${tier} (${pct}%, +${scoreAward}) — CONVEYOR REVERSED!`
+        : `${tier} ELIXIR (${pct}%, +${scoreAward}) • ${tip}`,
+      color: tierColor,
+      timer: 1.9,
     };
-    state.impactEffects.push({ x: 580, y: 310, r: 10, alpha: 0.95, rgb: "255, 157, 59" });
   }
 }
 
