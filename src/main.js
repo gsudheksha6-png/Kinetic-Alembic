@@ -4,6 +4,9 @@ const CANVAS_WIDTH = 960;
 const CANVAS_HEIGHT = 540;
 const MOMENTUM_MAX = 100;
 const MOMENTUM_ACTIVATION_THRESHOLD = 35;
+const HEAT_MAX = 100;
+const HEAT_WARNING_THRESHOLD = 70;
+const HEAT_OVERHEAT_LIMIT = 85;
 
 const canvas = document.getElementById("game-canvas");
 const ctx = canvas.getContext("2d");
@@ -72,6 +75,20 @@ function triggerCondensation() {
     state.impactEffects.push({ x: 580, y: 306, r: 8, alpha: 0.9, rgb: "255, 77, 109" });
     return;
   }
+
+  // Prevent condensation when flask temperature exceeds the permitted limit
+  if (state.heat >= HEAT_OVERHEAT_LIMIT) {
+    state.feedback = {
+      text: `OVERHEAT! WAIT FOR FLASK TO COOL (< ${HEAT_OVERHEAT_LIMIT}%)`,
+      color: "#ff4d6d",
+      timer: 1.8,
+    };
+    state.impactEffects.push({ x: 290, y: 290, r: 16, alpha: 0.95, rgb: "255, 77, 109" });
+    return;
+  }
+
+  // Increase heat during condensation
+  state.heat = Math.min(HEAT_MAX, state.heat + 14);
 
   // Calculate elixir quality from heat, momentum, and wind stability
   const heatOptimal = state.heat >= 40 && state.heat <= 75;
@@ -391,6 +408,30 @@ function drawReagentFlask(cx, cy, heatPercent) {
   ctx.fillRect(cx - 46, cy + 58 - liquidHeight, 92, liquidHeight);
   ctx.restore();
 
+  // Warning glow when approaching dangerous heat
+  if (heatPercent >= HEAT_WARNING_THRESHOLD) {
+    const pulse = 0.45 + 0.55 * Math.abs(Math.sin(state.elapsed * 8));
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 77, 109, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 4;
+    ctx.shadowColor = "#ff4d6d";
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.arc(cx, cy + 12, 56, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.font = "800 11px Inter, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ff4d6d";
+    ctx.fillText(
+      heatPercent >= HEAT_OVERHEAT_LIMIT ? "OVERHEAT LOCKOUT!" : "HEAT WARNING!",
+      cx,
+      cy - 94
+    );
+    ctx.restore();
+  }
+
   // Flask neck
   ctx.fillStyle = "rgba(18, 30, 58, 0.82)";
   ctx.fillRect(cx - 16, cy - 82, 32, 52);
@@ -549,7 +590,16 @@ function update(dt) {
     state.momentum = Math.max(0, Math.min(MOMENTUM_MAX, state.momentum));
 
     // Condensation mechanism requires sufficient momentum
-    state.condenserActive = state.momentum >= MOMENTUM_ACTIVATION_THRESHOLD;
+    state.condenserActive =
+      state.momentum >= MOMENTUM_ACTIVATION_THRESHOLD && state.heat < HEAT_OVERHEAT_LIMIT;
+
+    // Heat rises slowly while actively cranking, cools gradually when inactive
+    if (inputDir !== 0) {
+      state.heat += 5.5 * dt;
+    } else {
+      state.heat -= 8.5 * dt;
+    }
+    state.heat = Math.max(0, Math.min(HEAT_MAX, state.heat));
   } else {
     state.crankInputDir = 0;
     state.crankAngle += dt * 1.1;
@@ -636,7 +686,31 @@ function update(dt) {
     p.y += p.vy * dt;
     p.alpha -= dt * (p.zone === "flask" ? 0.65 : 0.55);
 
-    // Flask neck boundary glow / bounce
+    // Warning glow when approaching dangerous heat
+  if (heatPercent >= HEAT_WARNING_THRESHOLD) {
+    const pulse = 0.45 + 0.55 * Math.abs(Math.sin(state.elapsed * 8));
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 77, 109, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 4;
+    ctx.shadowColor = "#ff4d6d";
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.arc(cx, cy + 12, 56, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.font = "800 11px Inter, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ff4d6d";
+    ctx.fillText(
+      heatPercent >= HEAT_OVERHEAT_LIMIT ? "OVERHEAT LOCKOUT!" : "HEAT WARNING!",
+      cx,
+      cy - 94
+    );
+    ctx.restore();
+  }
+
+  // Flask neck boundary glow / bounce
     if (p.zone === "flask" && p.y < 180) {
       state.impactEffects.push({
         x: 290,
