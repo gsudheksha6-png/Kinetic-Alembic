@@ -46,9 +46,14 @@
         <span id="timer-value" class="hud-value">01:30</span>
       </div>
 
-      <div id="hud-elixirs" class="hud-item">
-        <span class="hud-label">Pure Elixirs</span>
-        <span id="elixirs-value" class="hud-value">0 / 3</span>
+      <div id="hud-elixirs" class="hud-item hud-meter-item">
+        <div class="hud-meter-header">
+          <span class="hud-label">Pure Elixirs</span>
+          <span id="elixirs-value" class="hud-value">0 / 3</span>
+        </div>
+        <div id="elixirs-bar-track" class="meter-track" role="progressbar" aria-label="Pure elixir objective progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="elixirs-bar-fill" class="meter-fill meter-momentum"></div>
+        </div>
       </div>
 
       <div id="hud-heat" class="hud-item hud-meter-item">

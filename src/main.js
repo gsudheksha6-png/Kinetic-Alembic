@@ -26,6 +26,8 @@ const ui = {
   score: document.getElementById("score-value"),
   timer: document.getElementById("timer-value"),
   elixirs: document.getElementById("elixirs-value"),
+  elixirsBar: document.getElementById("elixirs-bar-fill"),
+  elixirsTrack: document.getElementById("elixirs-bar-track"),
   heatText: document.getElementById("heat-value"),
   heatBar: document.getElementById("heat-bar-fill"),
   heatTrack: document.getElementById("heat-bar-track"),
@@ -1038,6 +1040,11 @@ function syncHUD() {
   ui.score.textContent = String(state.score);
   ui.timer.textContent = `${mins}:${secs}`;
   ui.elixirs.textContent = `${state.elixirsCollected} / ${state.elixirsTarget}`;
+  const elixirPct = Math.min(100, Math.round((state.elixirsCollected / Math.max(1, state.elixirsTarget)) * 100));
+  if (ui.elixirsBar && ui.elixirsTrack) {
+    ui.elixirsBar.style.width = `${elixirPct}%`;
+    ui.elixirsTrack.setAttribute("aria-valuenow", String(elixirPct));
+  }
 
   const heatRounded = Math.round(state.heat);
   ui.heatText.textContent = `${heatRounded}%`;
