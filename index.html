@@ -98,6 +98,19 @@
           <button id="start-btn" class="primary-btn" type="button">Start Game</button>
         </div>
       </div>
+
+      <!-- End Screen Overlay (Win / Lose) -->
+      <div id="end-screen" class="overlay-screen is-hidden" role="dialog" aria-labelledby="end-title">
+        <div id="end-card" class="overlay-card">
+          <h2 id="end-title" class="overlay-title">Level Complete</h2>
+          <p id="end-message" class="overlay-description"></p>
+          <p id="end-score" class="hud-value"></p>
+          <div class="header-controls">
+            <button id="next-level-btn" class="primary-btn is-hidden" type="button">Next Level</button>
+            <button id="play-again-btn" class="primary-btn" type="button">Play Again</button>
+          </div>
+        </div>
+      </div>
     </main>
   </div>
 

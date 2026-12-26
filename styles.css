@@ -332,7 +332,8 @@ body {
   z-index: 10;
 }
 
-.overlay-screen.is-hidden {
+.overlay-screen.is-hidden,
+.is-hidden {
   display: none;
 }
 

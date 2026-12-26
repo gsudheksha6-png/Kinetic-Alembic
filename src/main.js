@@ -17,6 +17,12 @@ canvas.height = CANVAS_HEIGHT;
 // UI References
 const startScreen = document.getElementById("start-screen");
 const startBtn = document.getElementById("start-btn");
+const endScreen = document.getElementById("end-screen");
+const endTitle = document.getElementById("end-title");
+const endMessage = document.getElementById("end-message");
+const endScore = document.getElementById("end-score");
+const nextLevelBtn = document.getElementById("next-level-btn");
+const playAgainBtn = document.getElementById("play-again-btn");
 const condenseBtn = document.getElementById("condense-btn");
 const restartBtn = document.getElementById("restart-btn");
 const soundToggleBtn = document.getElementById("sound-toggle-btn");
@@ -129,6 +135,21 @@ function playSound(type) {
   }
 }
 
+function showEndScreen(title, message, canAdvance = false) {
+  if (!endScreen) return;
+  endTitle.textContent = title;
+  endMessage.textContent = message;
+  endScore.textContent = `Score: ${state.score}  •  Elixirs: ${state.elixirsCollected} / ${state.elixirsTarget}`;
+  if (nextLevelBtn) {
+    nextLevelBtn.classList.toggle("is-hidden", !canAdvance);
+  }
+  endScreen.classList.remove("is-hidden");
+}
+
+function hideEndScreen() {
+  endScreen?.classList.add("is-hidden");
+}
+
 // Trigger Condensation Attempt
 function triggerCondensation() {
   if (state.mode !== "playing") return;
@@ -210,20 +231,19 @@ function triggerCondensation() {
 
     if (state.elixirsCollected >= state.elixirsTarget) {
       playSound("win");
+      state.mode = "won";
       if (state.level === 1) {
-        state.mode = "won";
-        state.feedback = {
-          text: "LEVEL 1 COMPLETE! PRESS ENTER FOR LEVEL 2",
-          color: "#2cf2ff",
-          timer: 99,
-        };
+        showEndScreen(
+          "Level 1 Complete!",
+          "You mastered momentum, condensation, and heat control. Ready for dual conveyor lanes?",
+          true
+        );
       } else {
-        state.mode = "won";
-        state.feedback = {
-          text: "VICTORY! ALL LEVEL 2 ELIXIRS COLLECTED!",
-          color: "#2cf2ff",
-          timer: 99,
-        };
+        showEndScreen(
+          "Victory!",
+          "You collected all pure elixirs across both orbital conveyor lanes!",
+          false
+        );
       }
     }
   } else {
@@ -336,6 +356,7 @@ function startLevel(levelNum) {
   initVials();
   state.mode = "playing";
   startScreen?.classList.add("is-hidden");
+  hideEndScreen();
   syncHUD();
 }
 
@@ -737,11 +758,11 @@ function update(dt) {
     state.timeRemaining = Math.max(0, state.timeRemaining - dt);
     if (state.timeRemaining <= 0) {
       state.mode = "lost";
-      state.feedback = {
-        text: "TIME EXPIRED! CLICK RESTART TO TRY AGAIN",
-        color: "#ff4d6d",
-        timer: 99,
-      };
+      showEndScreen(
+        "Time Expired",
+        "The orbital distillation window closed before all pure elixirs were collected.",
+        false
+      );
       return;
     }
 
@@ -803,6 +824,15 @@ function update(dt) {
       state.heat -= 8.5 * dt;
     }
     state.heat = Math.max(0, Math.min(HEAT_MAX, state.heat));
+    if (state.heat >= HEAT_MAX) {
+      state.mode = "lost";
+      showEndScreen(
+        "Thermal Failure",
+        "The reagent flask exceeded its maximum heat limit and shattered.",
+        false
+      );
+      return;
+    }
   } else {
     state.crankInputDir = 0;
     state.crankAngle += dt * 1.1;
@@ -1132,23 +1162,15 @@ condenseBtn?.addEventListener("click", () => {
 });
 
 restartBtn?.addEventListener("click", () => {
-  state.score = 0;
-  state.timeRemaining = 90;
-  state.elixirsCollected = 0;
-  state.heat = 28;
-  state.momentum = 0;
-  state.condenserActive = false;
-  state.crankVelocity = 0;
-  state.crankInputDir = 0;
-  state.crankSparks.length = 0;
-  initVials();
-  state.vaporParticles.length = 0;
-  state.impactEffects.length = 0;
-  state.windMode = "steady";
-  state.windTimer = 0;
-  state.mode = "playing";
-  startScreen?.classList.add("is-hidden");
-  syncHUD();
+  startLevel(state.level);
+});
+
+nextLevelBtn?.addEventListener("click", () => {
+  startLevel(2);
+});
+
+playAgainBtn?.addEventListener("click", () => {
+  startLevel(state.mode === "won" && state.level === 2 ? 1 : state.level);
 });
 
 soundToggleBtn?.addEventListener("click", () => {
