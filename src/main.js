@@ -34,6 +34,55 @@ const achievementsBtn = document.getElementById("achievements-btn");
 const achievementsScreen = document.getElementById("achievements-screen");
 const achievementsList = document.getElementById("achievements-list");
 const closeAchievementsBtn = document.getElementById("close-achievements-btn");
+const statsBtn = document.getElementById("stats-btn");
+const statsScreen = document.getElementById("stats-screen");
+const statsList = document.getElementById("stats-list");
+const closeStatsBtn = document.getElementById("close-stats-btn");
+
+// Statistics System (persisted in localStorage)
+const STATS_STORAGE_KEY = "kinetic_alembic_stats";
+const defaultStats = {
+  attempts: 0,
+  successes: 0,
+  pureElixirs: 0,
+  overheats: 0,
+  levelsCompleted: 0,
+  highScore: 0,
+};
+
+let playerStats = { ...defaultStats };
+try {
+  playerStats = { ...defaultStats, ...JSON.parse(localStorage.getItem(STATS_STORAGE_KEY) || "{}") };
+} catch {
+  playerStats = { ...defaultStats };
+}
+
+function saveStats() {
+  if (state.score > playerStats.highScore) {
+    playerStats.highScore = state.score;
+  }
+  try {
+    localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(playerStats));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function renderStatsList() {
+  if (!statsList) return;
+  const rate =
+    playerStats.attempts > 0
+      ? Math.round((playerStats.successes / playerStats.attempts) * 100)
+      : 0;
+  statsList.innerHTML = [
+    `<li><strong>Highest Score:</strong> ${playerStats.highScore}</li>`,
+    `<li><strong>Success Rate:</strong> ${rate}% (${playerStats.successes} / ${playerStats.attempts})</li>`,
+    `<li><strong>Total Attempts:</strong> ${playerStats.attempts}</li>`,
+    `<li><strong>Pure Elixirs Collected:</strong> ${playerStats.pureElixirs}</li>`,
+    `<li><strong>Overheating Incidents:</strong> ${playerStats.overheats}</li>`,
+    `<li><strong>Completed Levels:</strong> ${playerStats.levelsCompleted}</li>`,
+  ].join("");
+}
 
 // Achievement System (persisted in localStorage)
 const ACHIEVEMENTS_STORAGE_KEY = "kinetic_alembic_achievements";
@@ -218,6 +267,8 @@ function triggerCondensation() {
   // Prevent condensation when flask temperature exceeds the permitted limit
   if (state.heat >= state.heatLimit) {
     state.hitOverheatThisLevel = true;
+    playerStats.overheats += 1;
+    saveStats();
     state.feedback = {
       text: `OVERHEAT! WAIT FOR FLASK TO COOL (< ${state.heatLimit}%)`,
       color: "#ff4d6d",
@@ -304,10 +355,14 @@ function triggerCondensation() {
   // Consume a small pulse of momentum energy
   state.momentum = Math.max(0, state.momentum - 14);
   state.score += scoreAward;
+  playerStats.attempts += 1;
   state.impactEffects.push({ x: 580, y: 310, r: tier === "PURE" ? 12 : 9, alpha: 1, rgb: tierRgb });
 
   if (tier === "PURE") {
     state.elixirsCollected += 1;
+    playerStats.successes += 1;
+    playerStats.pureElixirs += 1;
+    saveStats();
     unlockAchievement("first_pure");
     if (state.elixirsCollected >= 5) unlockAchievement("elixir_master");
     playSound("collect");
@@ -321,6 +376,8 @@ function triggerCondensation() {
 
     if (state.elixirsCollected >= state.elixirsTarget) {
       playSound("win");
+      playerStats.levelsCompleted += 1;
+      saveStats();
       if (!state.hitOverheatThisLevel) unlockAchievement("cool_operator");
       if (state.timeRemaining >= 45) unlockAchievement("speed_alchemist");
       state.mode = "won";
@@ -340,6 +397,7 @@ function triggerCondensation() {
     }
   } else {
     playSound("condense");
+    saveStats();
     state.feedback = {
       text: triggeredReversal
         ? `${tier} (${pct}%, +${scoreAward}) — CONVEYOR REVERSED!`
@@ -1337,6 +1395,15 @@ achievementsBtn?.addEventListener("click", () => {
 
 closeAchievementsBtn?.addEventListener("click", () => {
   achievementsScreen?.classList.add("is-hidden");
+});
+
+statsBtn?.addEventListener("click", () => {
+  renderStatsList();
+  statsScreen?.classList.remove("is-hidden");
+});
+
+closeStatsBtn?.addEventListener("click", () => {
+  statsScreen?.classList.add("is-hidden");
 });
 
 restartBtn?.addEventListener("click", () => {

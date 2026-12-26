@@ -23,6 +23,9 @@
         <button id="achievements-btn" class="hud-btn" type="button" aria-label="Open achievements panel">
           Achievements
         </button>
+        <button id="stats-btn" class="hud-btn" type="button" aria-label="Open statistics panel">
+          Stats
+        </button>
         <button id="sound-toggle-btn" class="hud-btn" type="button" aria-pressed="true" aria-label="Toggle sound">
           Sound: On
         </button>
@@ -121,6 +124,15 @@
           <h2 id="achievements-title" class="overlay-title">Achievements</h2>
           <ul id="achievements-list" class="controls-list"></ul>
           <button id="close-achievements-btn" class="primary-btn" type="button">Close</button>
+        </div>
+      </div>
+
+      <!-- Statistics Panel Overlay -->
+      <div id="stats-screen" class="overlay-screen is-hidden" role="dialog" aria-labelledby="stats-title">
+        <div class="overlay-card">
+          <h2 id="stats-title" class="overlay-title">Player Statistics</h2>
+          <ul id="stats-list" class="controls-list"></ul>
+          <button id="close-stats-btn" class="primary-btn" type="button">Close</button>
         </div>
       </div>
     </main>
