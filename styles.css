@@ -337,6 +337,33 @@ body {
   display: none;
 }
 
+/* Touch Controls Bar */
+.touch-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.touch-btn {
+  min-height: 46px;
+  font-size: 0.84rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.touch-btn-primary {
+  border-color: rgba(44, 242, 255, 0.65);
+  color: var(--cyan);
+}
+
+@media (max-width: 600px) {
+  .touch-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
 .overlay-card {
   width: 100%;
   max-width: 520px;

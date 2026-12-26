@@ -26,6 +26,10 @@ const playAgainBtn = document.getElementById("play-again-btn");
 const condenseBtn = document.getElementById("condense-btn");
 const restartBtn = document.getElementById("restart-btn");
 const soundToggleBtn = document.getElementById("sound-toggle-btn");
+const touchLeftBtn = document.getElementById("touch-left-btn");
+const touchRightBtn = document.getElementById("touch-right-btn");
+const touchCondenseBtn = document.getElementById("touch-condense-btn");
+const touchLaneBtn = document.getElementById("touch-lane-btn");
 
 const ui = {
   level: document.getElementById("level-value"),
@@ -1159,6 +1163,35 @@ startBtn?.addEventListener("click", () => {
 
 condenseBtn?.addEventListener("click", () => {
   triggerCondensation();
+});
+
+// Touch / Pointer Controls
+function bindHoldButton(btn, keyName) {
+  if (!btn) return;
+  const press = (e) => {
+    e.preventDefault();
+    keys[keyName] = true;
+  };
+  const release = () => {
+    keys[keyName] = false;
+  };
+  btn.addEventListener("pointerdown", press);
+  btn.addEventListener("pointerup", release);
+  btn.addEventListener("pointerleave", release);
+  btn.addEventListener("pointercancel", release);
+}
+
+bindHoldButton(touchLeftBtn, "left");
+bindHoldButton(touchRightBtn, "right");
+
+touchCondenseBtn?.addEventListener("click", () => {
+  triggerCondensation();
+});
+
+touchLaneBtn?.addEventListener("click", () => {
+  if (state.level === 2) {
+    state.activeLane = state.activeLane === 0 ? 1 : 0;
+  }
 });
 
 restartBtn?.addEventListener("click", () => {
